@@ -111,7 +111,10 @@ llm = ChatGroq(
     model=GROQ_MODEL,
     api_key=GROQ_API_KEY,
     temperature=0.3,
-    max_retries=2,
+    # Voice turns must fail fast instead of hanging on a dead route
+    # (Groq SDK default timeout is 10 minutes).
+    request_timeout=20,
+    max_retries=1,
 )
 
 

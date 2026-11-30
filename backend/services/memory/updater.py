@@ -50,6 +50,8 @@ _llm = ChatGroq(
     model=GROQ_MODEL,
     api_key=GROQ_API_KEY,
     temperature=0.0,
+    # Background task: bounded, but more generous than live turns.
+    request_timeout=30,
     max_retries=1,
 )
 

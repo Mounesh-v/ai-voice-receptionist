@@ -332,7 +332,9 @@ llm = ChatGroq(
     model=GROQ_MODEL,
     api_key=GROQ_API_KEY,
     temperature=0,
-    max_retries=2,
+    # Live voice turns fail fast instead of hanging (SDK default: 10 min).
+    request_timeout=20,
+    max_retries=1,
 )
 
 # Use Groq tool/function calling to produce a Pydantic object.

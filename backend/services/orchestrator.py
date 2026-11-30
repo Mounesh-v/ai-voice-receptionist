@@ -106,6 +106,7 @@ APPOINTMENT_KEYWORDS = [
 class TurnState(TypedDict, total=False):
     # Inputs
     user_id: str
+    user_role: str
     conversation_id: str
     language: str
     language_name: str
@@ -122,6 +123,7 @@ class TurnState(TypedDict, total=False):
     rag_context: str
     memory_context: str
     history: list[dict]
+    clarification_question: str
     # Outputs
     response: str
     reply_language: str
@@ -264,13 +266,18 @@ async def load_memory(state: TurnState) -> dict:
         facts = []
 
     # Optional semantic retrieval over this user's past exchanges.
+    # Hard-capped: a slow/unreachable Qdrant or Gemini must never stall
+    # the live turn - on timeout the turn proceeds without snippets.
     snippets: list[str] = []
     if transcript:
         try:
-            snippets = await asyncio.to_thread(
-                semantic_memory.search_relevant,
-                user_id,
-                transcript,
+            snippets = await asyncio.wait_for(
+                asyncio.to_thread(
+                    semantic_memory.search_relevant,
+                    user_id,
+                    transcript,
+                ),
+                timeout=2.5,
             )
         except Exception as error:
             logger.warning("semantic search failed: %r", error)
@@ -284,25 +291,81 @@ async def load_memory(state: TurnState) -> dict:
     }
 
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from services.crud_tools import get_pending_action, run_crud_agent_turn
+from services.intent_router import analyze_user_intent
+
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+
+
 async def decide_route(state: TurnState) -> dict:
-    """Appointment flow vs normal RAG question."""
+    """Intelligent NLP Intent & Entity Router via Groq LLM with context & fallback."""
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
+    history = state.get("messages") or []
 
     existing_appointment = await get_appointment_state(conversation_id)
-
     appointment_active = (
         existing_appointment is not None
         and existing_appointment.stage in APPOINTMENT_ACTIVE_STAGES
     )
 
-    route = (
-        "appointment"
-        if (is_appointment_request(transcript) or appointment_active)
-        else "rag"
+    pending_crud = await get_pending_action(conversation_id) if conversation_id else None
+
+    # Current date in India for resolving relative date references ("tomorrow", "next Monday")
+    current_date = datetime.now(INDIA_TZ).date().isoformat()
+
+    intent_result = await analyze_user_intent(
+        transcript=transcript,
+        current_date=current_date,
+        history=history,
+        pending_action=pending_crud,
     )
 
-    return {"route": route}
+    # If pending confirmation or active appointment state exists, prioritize CRUD
+    if pending_crud or appointment_active:
+        return {
+            "route": "crud",
+            "clarification_question": "",
+        }
+
+    if intent_result.needs_clarification and intent_result.clarification_question:
+        return {
+            "route": "conversational",
+            "clarification_question": intent_result.clarification_question,
+        }
+
+    return {
+        "route": intent_result.route,
+        "clarification_question": "",
+    }
+
+
+async def conversational_node(state: TurnState) -> dict:
+    """Handle greetings, clarifying questions, and conversational responses."""
+    transcript = state.get("transcript") or ""
+    clarification = state.get("clarification_question")
+
+    if clarification:
+        answer = clarification
+    else:
+        # Standard polite conversational generation
+        answer = await generate_response(
+            transcript=transcript,
+            business_id=None,
+            history=state.get("messages") or None,
+            memory_context=state.get("memory_context") or None,
+        )
+
+    return {
+        "response": answer,
+        "reply_language": state.get("language") or DEFAULT_LANGUAGE,
+        "messages": _append_exchange(
+            state.get("messages"), transcript, answer
+        ),
+    }
 
 
 async def appointment_node(state: TurnState) -> dict:
@@ -328,14 +391,47 @@ async def appointment_node(state: TurnState) -> dict:
     }
 
 
+async def crud_node(state: TurnState) -> dict:
+    """Run NLP-driven MongoDB CRUD tools via Groq GPT-OSS-120B."""
+    transcript = state.get("transcript") or ""
+    answer = await run_crud_agent_turn(
+        transcript=transcript,
+        user_id=state.get("user_id"),
+        user_name=state.get("user_name") or "",
+        user_email=state.get("user_email") or "",
+        user_role=state.get("user_role") or "patient",
+        conversation_id=str(state.get("conversation_id") or ""),
+        history=state.get("messages") or [],
+    )
+
+    return {
+        "response": answer,
+        "reply_language": DEFAULT_LANGUAGE,
+        "messages": _append_exchange(
+            state.get("messages"), transcript, answer
+        ),
+    }
+
+
 async def retrieve_rag(state: TurnState) -> dict:
-    """Fetch business context from the vector store (existing RAG)."""
+    """Fetch business context from the vector store (existing RAG).
+
+    Hard-capped and failure-tolerant: if embeddings or Qdrant are slow
+    or unreachable the turn continues with an empty RAG context.
+    """
     transcript = state.get("transcript") or ""
 
-    rag_context = await retrieve_business_context(
-        question=transcript,
-        business_id=RAG_DEFAULT_BUSINESS_ID,
-    )
+    try:
+        rag_context = await asyncio.wait_for(
+            retrieve_business_context(
+                question=transcript,
+                business_id=RAG_DEFAULT_BUSINESS_ID,
+            ),
+            timeout=5.0,
+        )
+    except Exception as error:
+        logger.warning("RAG retrieval failed: %r", error)
+        rag_context = ""
 
     return {"rag_context": rag_context}
 
@@ -464,6 +560,8 @@ def _get_graph():
     builder.add_node("load_memory", load_memory)
     builder.add_node("decide_route", decide_route)
     builder.add_node("appointment_node", appointment_node)
+    builder.add_node("crud_node", crud_node)
+    builder.add_node("conversational_node", conversational_node)
     builder.add_node("retrieve_rag", retrieve_rag)
     builder.add_node("build_context", build_context_node)
     builder.add_node("generate_node", generate_node)
@@ -476,6 +574,8 @@ def _get_graph():
         lambda state: state.get("route") or "rag",
         {
             "appointment": "appointment_node",
+            "crud": "crud_node",
+            "conversational": "conversational_node",
             "rag": "retrieve_rag",
         },
     )
@@ -483,6 +583,8 @@ def _get_graph():
     builder.add_edge("retrieve_rag", "build_context")
     builder.add_edge("build_context", "generate_node")
     builder.add_edge("appointment_node", END)
+    builder.add_edge("crud_node", END)
+    builder.add_edge("conversational_node", END)
     builder.add_edge("generate_node", END)
 
     _graph = builder.compile(checkpointer=_get_checkpointer())
@@ -502,6 +604,7 @@ async def run_turn(
     language_name: str = "",
     user_name: str = "",
     user_email: str = "",
+    user_role: str = "patient",
 ) -> dict:
     """Run one full turn through the LangGraph orchestrator.
 
@@ -513,6 +616,7 @@ async def run_turn(
 
     initial: TurnState = {
         "user_id": str(user_id),
+        "user_role": str(user_role or "patient"),
         "conversation_id": str(conversation_id),
         "language": language or DEFAULT_LANGUAGE,
         "language_name": language_name or "",

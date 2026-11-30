@@ -524,13 +524,27 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
     const userText = textInput.trim();
     setTextInput("");
-    addMessage("user", userText);
 
+    // If WebSocket is actively connected, send directly through the real-time turn pipeline
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(
+        JSON.stringify({
+          type: "text_input",
+          text: userText,
+        })
+      );
+      return;
+    }
+
+    // Otherwise, send over HTTP /api/chat which uses the same LangGraph orchestrator
+    addMessage("user", userText);
     setSendingText(true);
+    setAssistantState("thinking");
+
     try {
       const res = await apiRequest("/api/chat", {
         method: "POST",
-        body: JSON.stringify({ transcript: userText }),
+        body: JSON.stringify({ transcript: userText, language }),
       });
 
       if (res.ok) {
@@ -547,10 +561,11 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
       // Fallback
       addMessage(
         "ai",
-        `Thank you for asking about "${userText}". You can book an appointment directly through the Book Appointment tab or click the microphone to talk with me live!`,
+        `Thank you for asking about "${userText}". You can click the microphone to talk with me live or ask another question!`,
       );
     } finally {
       setSendingText(false);
+      setAssistantState(null);
     }
   };
 
@@ -808,26 +823,40 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               </div>
             )}
 
+            {/* AI Thinking / Processing Indicator */}
+            {assistantState === "thinking" && (
+              <div className="flex items-start gap-3 justify-start">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xs">
+                  <Bot className="h-4 w-4" />
+                </div>
+                <div className="rounded-2xl rounded-tl-none border border-slate-200/60 bg-slate-100 px-4 py-3 text-sm text-slate-600 flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  <span className="text-xs font-medium">MediVoice is processing...</span>
+                </div>
+              </div>
+            )}
+
             <div ref={chatBottomRef} />
           </div>
 
-          {/* Message Input Footer */}
+          {/* Message Input Footer - ALWAYS ACTIVE AND ACCESSIBLE */}
           <form
             onSubmit={handleSendText}
-            className="border-t border-slate-100 p-4"
+            className="border-t border-slate-100 p-4 bg-slate-50/50 rounded-b-2xl"
           >
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Type your message or ask a question..."
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                placeholder="Type your response or question (or speak anytime)..."
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-hidden"
               />
               <button
                 type="submit"
                 disabled={!textInput.trim() || sendingText}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-40"
+                title="Send message"
               >
                 {sendingText ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

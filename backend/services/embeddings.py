@@ -14,7 +14,12 @@ def get_genai_client():
     if client is None:
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured in .env")
-        client = genai.Client(api_key=GEMINI_API_KEY)
+        client = genai.Client(
+            api_key=GEMINI_API_KEY,
+            # Hard cap per request so a dead DNS route can never stall
+            # a live voice turn for more than a few seconds.
+            http_options=types.HttpOptions(timeout=5000),
+        )
     return client
 
 

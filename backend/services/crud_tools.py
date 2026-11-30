@@ -1,0 +1,720 @@
+"""NLP-driven hospital database CRUD tools for Groq GPT-OSS-120B and LangGraph.
+
+All database operations are exposed strictly as predefined, Pydantic-validated
+tools bound to the authenticated caller's identity. The LLM never receives
+direct MongoDB access and cannot execute arbitrary queries. Sensitive write
+operations (CREATE, UPDATE, DELETE) require explicit user confirmation via
+Redis-backed pending action state.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, time, timedelta, timezone
+import json
+import logging
+import re
+from typing import Any, Literal, Optional
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
+from langchain_groq import ChatGroq
+from pydantic import BaseModel, Field
+
+from api.appointments import (
+    AppointmentCreate,
+    cancel_appointment_record,
+    create_appointment_record,
+    get_scheduled_appointments,
+    reschedule_appointment_record,
+)
+from config import GROQ_API_KEY, GROQ_MODEL
+from database.mongodb import get_db
+from database.redis import get_redis_client
+from services.appointment_tools import get_doctor_availability
+
+logger = logging.getLogger(__name__)
+
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+CONFIRMATION_STATE_TTL = 600  # 10 minutes
+
+_CRUD_SYSTEM_PROMPT = (
+    "You are a helpful hospital AI voice receptionist.\n"
+    "Understand the caller's natural-language request, identify the intent "
+    "(CREATE, READ, UPDATE, or DELETE), extract structured parameters, and "
+    "call the appropriate predefined backend tool.\n"
+    "Rules:\n"
+    "- Never invent doctor IDs, appointment IDs, or time slots; always look "
+    "them up first with the READ tools.\n"
+    "- For sensitive write operations (booking, rescheduling, cancelling), ALWAYS "
+    "ask the user for explicit confirmation with the details before calling the tool with confirmed=True.\n"
+    "- If the tool returns 'confirmation_required', politely ask the user to confirm the details.\n"
+    "- If the user says 'yes', 'confirm', 'go ahead', call the tool with confirmed=True.\n"
+    "- Keep your final response concise, warm, and natural for voice output."
+)
+
+
+# ---------------------------------------------------------------------------
+# Redis Pending Confirmation Management
+# ---------------------------------------------------------------------------
+
+def _pending_action_key(conversation_id: str) -> str:
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", conversation_id)
+    return f"pending_crud_action:{safe_id}"
+
+
+async def get_pending_action(conversation_id: str) -> Optional[dict[str, Any]]:
+    """Retrieve any pending write action awaiting user confirmation."""
+    if not conversation_id:
+        return None
+    try:
+        redis = await get_redis_client()
+        raw = await redis.get(_pending_action_key(conversation_id))
+        return json.loads(raw) if raw else None
+    except Exception as exc:
+        logger.warning("Failed to get pending action: %r", exc)
+        return None
+
+
+async def save_pending_action(conversation_id: str, action_data: dict[str, Any]) -> None:
+    """Save a pending write action awaiting confirmation into Redis."""
+    if not conversation_id:
+        return
+    try:
+        redis = await get_redis_client()
+        await redis.set(
+            _pending_action_key(conversation_id),
+            json.dumps(action_data),
+            ex=CONFIRMATION_STATE_TTL,
+        )
+    except Exception as exc:
+        logger.warning("Failed to save pending action: %r", exc)
+
+
+async def clear_pending_action(conversation_id: str) -> None:
+    """Clear pending confirmation state once executed or cancelled."""
+    if not conversation_id:
+        return
+    try:
+        redis = await get_redis_client()
+        await redis.delete(_pending_action_key(conversation_id))
+    except Exception as exc:
+        logger.warning("Failed to clear pending action: %r", exc)
+
+
+# ---------------------------------------------------------------------------
+# Helpers (Timezone, Date Parsing, Doctor Search)
+# ---------------------------------------------------------------------------
+
+def parse_local_datetime(date_str: str, time_str: str) -> datetime:
+    """Parse date and time strings into a timezone-aware datetime in IST."""
+    d = date.fromisoformat(date_str.strip())
+    
+    t_str = time_str.strip()
+    match_12 = re.match(r"^(\d{1,2}):(\d{2})\s*(am|pm)$", t_str, re.IGNORECASE)
+    match_24 = re.match(r"^(\d{1,2}):(\d{2})$", t_str)
+    
+    if match_12:
+        hour = int(match_12.group(1))
+        minute = int(match_12.group(2))
+        meridiem = match_12.group(3).lower()
+        if meridiem == "pm" and hour < 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+    elif match_24:
+        hour = int(match_24.group(1))
+        minute = int(match_24.group(2))
+    else:
+        # Fallback to standard strptime
+        try:
+            dt = datetime.strptime(t_str, "%H:%M")
+            hour, minute = dt.hour, dt.minute
+        except ValueError:
+            dt = datetime.strptime(t_str, "%I:%M %p")
+            hour, minute = dt.hour, dt.minute
+
+    # India offset timezone
+    offset = timedelta(hours=5, minutes=30)
+    local_tz = timezone(offset)
+    return datetime.combine(d, time(hour, minute), tzinfo=local_tz)
+
+
+def _find_doctors_sync(specialization: Optional[str] = None, doctor_name: Optional[str] = None) -> list[dict]:
+    """Synchronous doctor lookup from MongoDB."""
+    db = get_db()
+    if db is None:
+        raise HTTPException(status_code=503, detail="MongoDB connection unavailable")
+    
+    query: dict[str, Any] = {"available": True}
+    if specialization and specialization.strip():
+        query["specialization"] = {
+            "$regex": re.escape(specialization.strip()),
+            "$options": "i",
+        }
+    if doctor_name and doctor_name.strip():
+        query["name"] = {
+            "$regex": re.escape(doctor_name.strip()),
+            "$options": "i",
+        }
+
+    doctors = []
+    for doc in db["doctors"].find(query):
+        doctors.append({
+            "doctor_id": doc.get("doctor_id", ""),
+            "name": doc.get("name", ""),
+            "specialization": doc.get("specialization", ""),
+            "qualification": doc.get("qualification"),
+            "experience": doc.get("experience"),
+        })
+    return doctors
+
+
+# ---------------------------------------------------------------------------
+# Pydantic Input Schemas (strict validation for LLM tool arguments)
+# ---------------------------------------------------------------------------
+
+class CheckDoctorAvailabilityInput(BaseModel):
+    """Input for looking up doctors and their available slots (READ)."""
+
+    doctor_name: Optional[str] = Field(
+        default=None,
+        description="Doctor's name or partial name, e.g. 'Sharma'.",
+    )
+    department: Optional[str] = Field(
+        default=None,
+        description="Medical specialty or department, e.g. 'Cardiology'.",
+    )
+    date: Optional[str] = Field(
+        default=None,
+        description="Target date in YYYY-MM-DD format.",
+    )
+
+
+class GetDoctorDetailsInput(BaseModel):
+    """Input for retrieving detailed profile, qualifications, experience, and timings of a doctor."""
+
+    doctor_id: Optional[str] = Field(default=None, description="Doctor ID if known.")
+    doctor_name: Optional[str] = Field(default=None, description="Doctor's name or partial name.")
+
+
+class GetPatientProfileInput(BaseModel):
+    """Input for retrieving the authenticated caller's patient profile."""
+    pass
+
+
+class UpdatePatientProfileInput(BaseModel):
+    """Input for updating the authenticated caller's contact details."""
+
+    phone: Optional[str] = Field(default=None, description="New phone number.")
+    address: Optional[str] = Field(default=None, description="New address.")
+    emergency_contact: Optional[str] = Field(default=None, description="New emergency contact name or number.")
+
+
+class LookupAppointmentsInput(BaseModel):
+    """Input for looking up the authenticated user's appointments (READ)."""
+
+    status: Literal["scheduled", "cancelled", "completed", "all"] = Field(
+        default="scheduled",
+        description="Filter appointments by status.",
+    )
+
+
+class BookAppointmentInput(BaseModel):
+    """Input for booking a new appointment (CREATE)."""
+
+    doctor_id: str = Field(..., min_length=1, description="Doctor ID from availability lookup.")
+    appointment_date: str = Field(..., description="Appointment date in YYYY-MM-DD format.")
+    appointment_time: str = Field(..., description="Appointment time, e.g. '10:30' or '10:30 AM'.")
+    department: Optional[str] = Field(default=None, description="Department or medical specialty.")
+    reason: Optional[str] = Field(default=None, description="Reason for the visit.")
+    confirmed: bool = Field(
+        default=False,
+        description="Must be True only after the user explicitly confirms the booking.",
+    )
+
+
+class RescheduleAppointmentInput(BaseModel):
+    """Input for rescheduling an existing appointment (UPDATE)."""
+
+    appointment_id: str = Field(..., min_length=1, description="Existing appointment ID.")
+    new_date: str = Field(..., description="New date in YYYY-MM-DD format.")
+    new_time: str = Field(..., description="New time, e.g. '14:00' or '02:00 PM'.")
+    confirmed: bool = Field(
+        default=False,
+        description="Must be True only after the user explicitly confirms the reschedule.",
+    )
+
+
+class CancelAppointmentInput(BaseModel):
+    """Input for cancelling an existing appointment (DELETE)."""
+
+    appointment_id: str = Field(..., min_length=1, description="Existing appointment ID.")
+    reason: Optional[str] = Field(default=None, description="Optional cancellation reason.")
+    confirmed: bool = Field(
+        default=False,
+        description="Must be True only after the user explicitly confirms the cancellation.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool Factory (binds authenticated user context; enforces auth & confirmation)
+# ---------------------------------------------------------------------------
+
+def build_hospital_crud_tools(
+    *,
+    user_id: Optional[str],
+    user_name: str = "",
+    user_email: str = "",
+    user_role: str = "patient",
+    conversation_id: str = "",
+) -> list[StructuredTool]:
+    """Create predefined MongoDB CRUD tools bound to the authenticated caller."""
+
+    def _require_auth() -> Optional[dict[str, Any]]:
+        if not user_id or not str(user_id).strip():
+            return {
+                "status": "unauthorized",
+                "message": "Authentication is required to access or modify hospital records.",
+            }
+        return None
+
+    async def check_doctor_availability_tool(
+        doctor_name: Optional[str] = None,
+        department: Optional[str] = None,
+        date: Optional[str] = None,
+    ) -> str:
+        """Search doctors by name/department and optionally check available slots on a date."""
+        try:
+            doctors = await asyncio.to_thread(
+                _find_doctors_sync,
+                specialization=department,
+                doctor_name=doctor_name,
+            )
+            if not doctors:
+                return json.dumps({"status": "not_found", "doctors": [], "message": "No matching doctors found."})
+
+            results = []
+            for doc in doctors[:5]:
+                doc_id = str(doc.get("doctor_id") or "")
+                entry: dict[str, Any] = {
+                    "doctor_id": doc_id,
+                    "name": doc.get("name", ""),
+                    "department": doc.get("specialization") or "",
+                }
+                if date and doc_id:
+                    try:
+                        target_d = datetime.strptime(date.strip(), "%Y-%m-%d").date()
+                        avail = await asyncio.to_thread(
+                            get_doctor_availability,
+                            doctor_id=doc_id,
+                            appointment_date=target_d,
+                            timezone_offset="+05:30",
+                        )
+                        entry["available_slots"] = [
+                            s["start"] for s in avail.get("slots", []) if s.get("available")
+                        ]
+                    except Exception as err:
+                        logger.warning("Error fetching availability for %s: %r", doc_id, err)
+                results.append(entry)
+
+            return json.dumps({"status": "ok", "doctors": results})
+        except Exception as exc:
+            logger.exception("check_doctor_availability_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def get_doctor_details_tool(
+        doctor_id: Optional[str] = None,
+        doctor_name: Optional[str] = None,
+    ) -> str:
+        """Get full profile details (qualifications, experience, specialization, timings) for a doctor."""
+        try:
+            db = get_db()
+            if db is None:
+                return json.dumps({"status": "error", "message": "Database unavailable"})
+
+            query: dict[str, Any] = {}
+            if doctor_id:
+                query["doctor_id"] = doctor_id
+            elif doctor_name:
+                query["name"] = {"$regex": re.escape(doctor_name.strip()), "$options": "i"}
+            else:
+                return json.dumps({"status": "error", "message": "Please provide a doctor name or ID"})
+
+            doc = await asyncio.to_thread(db["doctors"].find_one, query)
+            if not doc:
+                return json.dumps({"status": "not_found", "message": "Doctor profile not found."})
+
+            return json.dumps({
+                "status": "ok",
+                "doctor": {
+                    "doctor_id": doc.get("doctor_id"),
+                    "name": doc.get("name"),
+                    "specialization": doc.get("specialization"),
+                    "qualification": doc.get("qualification"),
+                    "experience_years": doc.get("experience"),
+                    "working_hours": "09:00 AM - 05:00 PM (Monday to Saturday)",
+                    "available": doc.get("available", True),
+                }
+            })
+        except Exception as exc:
+            logger.exception("get_doctor_details_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def get_patient_profile_tool() -> str:
+        """Get the authenticated caller's own patient profile details."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        try:
+            db = get_db()
+            if db is None:
+                return json.dumps({"status": "error", "message": "Database unavailable"})
+
+            profile = await asyncio.to_thread(db["customer_profiles"].find_one, {"user_id": str(user_id)}) or {}
+            return json.dumps({
+                "status": "ok",
+                "patient": {
+                    "name": user_name or "Patient",
+                    "email": user_email or "",
+                    "phone": profile.get("phone", "Not provided"),
+                    "address": profile.get("address", "Not provided"),
+                    "emergency_contact": profile.get("emergency_contact", "Not provided"),
+                }
+            })
+        except Exception as exc:
+            logger.exception("get_patient_profile_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def update_patient_profile_tool(
+        phone: Optional[str] = None,
+        address: Optional[str] = None,
+        emergency_contact: Optional[str] = None,
+    ) -> str:
+        """Update contact details (phone, address, emergency contact) for the authenticated caller."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        try:
+            db = get_db()
+            if db is None:
+                return json.dumps({"status": "error", "message": "Database unavailable"})
+
+            updates: dict[str, Any] = {}
+            if phone:
+                updates["phone"] = phone.strip()
+            if address:
+                updates["address"] = address.strip()
+            if emergency_contact:
+                updates["emergency_contact"] = emergency_contact.strip()
+
+            if not updates:
+                return json.dumps({"status": "error", "message": "No update fields provided."})
+
+            updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+            await asyncio.to_thread(
+                db["customer_profiles"].update_one,
+                {"user_id": str(user_id)},
+                {"$set": {**updates, "user_id": str(user_id)}, "$setOnInsert": {"created_at": datetime.now(timezone.utc).isoformat()}},
+                upsert=True,
+            )
+            return json.dumps({"status": "updated", "message": "Your profile information has been successfully updated."})
+        except Exception as exc:
+            logger.exception("update_patient_profile_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def lookup_appointments_tool(
+        status: Literal["scheduled", "cancelled", "completed", "all"] = "scheduled",
+    ) -> str:
+        """Look up appointments belonging to the authenticated user."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        try:
+            appointments = await asyncio.to_thread(
+                get_scheduled_appointments,
+                user_id=str(user_id),
+            )
+            if status != "all":
+                appointments = [a for a in (appointments or []) if a.get("status") == status]
+            return json.dumps({"status": "ok", "appointments": appointments or []})
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
+        except Exception as exc:
+            logger.exception("lookup_appointments_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def book_appointment_tool(
+        doctor_id: str,
+        appointment_date: str,
+        appointment_time: str,
+        department: Optional[str] = None,
+        reason: Optional[str] = None,
+        confirmed: bool = False,
+    ) -> str:
+        """Book a new hospital appointment after explicit user confirmation."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        if not confirmed:
+            action_data = {
+                "action": "book_appointment",
+                "doctor_id": doctor_id,
+                "appointment_date": appointment_date,
+                "appointment_time": appointment_time,
+                "department": department,
+                "reason": reason,
+            }
+            if conversation_id:
+                await save_pending_action(conversation_id, action_data)
+
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "book_appointment",
+                "details": action_data,
+                "message": "Ask the user to confirm these booking details before proceeding.",
+            })
+
+        try:
+            parsed_start = parse_local_datetime(appointment_date, appointment_time)
+            service_name = department or reason or "General consultation"
+            
+            payload = AppointmentCreate(
+                doctor_id=doctor_id,
+                service=service_name,
+                appointment_start=parsed_start,
+                reason=reason or "General consultation",
+            )
+            
+            created = await asyncio.to_thread(
+                create_appointment_record,
+                payload=payload,
+                user_id=str(user_id),
+                customer_name=user_name or "Patient",
+                customer_email=user_email or "",
+            )
+            if conversation_id:
+                await clear_pending_action(conversation_id)
+            return json.dumps({"status": "created", "appointment": created})
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
+        except Exception as exc:
+            logger.exception("book_appointment_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def reschedule_appointment_tool(
+        appointment_id: str,
+        new_date: str,
+        new_time: str,
+        confirmed: bool = False,
+    ) -> str:
+        """Reschedule an existing appointment owned by the authenticated user."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        if not confirmed:
+            action_data = {
+                "action": "reschedule_appointment",
+                "appointment_id": appointment_id,
+                "new_date": new_date,
+                "new_time": new_time,
+            }
+            if conversation_id:
+                await save_pending_action(conversation_id, action_data)
+
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "reschedule_appointment",
+                "details": action_data,
+                "message": "Ask the user to confirm the new date and time before rescheduling.",
+            })
+
+        try:
+            parsed_start = parse_local_datetime(new_date, new_time)
+            updated = await asyncio.to_thread(
+                reschedule_appointment_record,
+                appointment_id=appointment_id,
+                new_start=parsed_start,
+                user_id=str(user_id),
+                role=user_role,
+            )
+            if conversation_id:
+                await clear_pending_action(conversation_id)
+            return json.dumps({"status": "updated", "appointment": updated})
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
+        except Exception as exc:
+            logger.exception("reschedule_appointment_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    async def cancel_appointment_tool(
+        appointment_id: str,
+        reason: Optional[str] = None,
+        confirmed: bool = False,
+    ) -> str:
+        """Cancel an existing appointment owned by the authenticated user."""
+        if auth_err := _require_auth():
+            return json.dumps(auth_err)
+
+        if not confirmed:
+            action_data = {
+                "action": "cancel_appointment",
+                "appointment_id": appointment_id,
+                "reason": reason,
+            }
+            if conversation_id:
+                await save_pending_action(conversation_id, action_data)
+
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "cancel_appointment",
+                "details": action_data,
+                "message": "Ask the user to confirm cancelling this appointment before proceeding.",
+            })
+
+        try:
+            cancelled = await asyncio.to_thread(
+                cancel_appointment_record,
+                appointment_id=appointment_id,
+                user_id=str(user_id),
+                role=user_role,
+            )
+            if conversation_id:
+                await clear_pending_action(conversation_id)
+            return json.dumps({"status": "cancelled", "appointment": cancelled})
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
+        except Exception as exc:
+            logger.exception("cancel_appointment_tool failed")
+            return json.dumps({"status": "error", "message": str(exc)})
+
+    return [
+        StructuredTool.from_function(
+            coroutine=check_doctor_availability_tool,
+            name="check_doctor_availability",
+            description="Search doctors by name or department and check available slots on a date (READ).",
+            args_schema=CheckDoctorAvailabilityInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=get_doctor_details_tool,
+            name="get_doctor_details",
+            description="Get doctor profile, qualifications, experience, and working hours (READ).",
+            args_schema=GetDoctorDetailsInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=get_patient_profile_tool,
+            name="get_patient_profile",
+            description="View authenticated patient's profile and contact details (READ).",
+            args_schema=GetPatientProfileInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=update_patient_profile_tool,
+            name="update_patient_profile",
+            description="Update authenticated patient's phone, address, or emergency contact (UPDATE).",
+            args_schema=UpdatePatientProfileInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=lookup_appointments_tool,
+            name="lookup_appointments",
+            description="Look up the authenticated user's appointments (READ).",
+            args_schema=LookupAppointmentsInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=book_appointment_tool,
+            name="book_appointment",
+            description="Book a new appointment for the authenticated user (CREATE). Requires confirmed=True.",
+            args_schema=BookAppointmentInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=reschedule_appointment_tool,
+            name="reschedule_appointment",
+            description="Reschedule an existing appointment (UPDATE). Requires confirmed=True.",
+            args_schema=RescheduleAppointmentInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=cancel_appointment_tool,
+            name="cancel_appointment",
+            description="Cancel an existing appointment (DELETE). Requires confirmed=True.",
+            args_schema=CancelAppointmentInput,
+        ),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Groq GPT-OSS-120B Tool-Calling Turn Runner
+# ---------------------------------------------------------------------------
+
+async def run_crud_agent_turn(
+    transcript: str,
+    *,
+    user_id: Optional[str],
+    user_name: str = "",
+    user_email: str = "",
+    user_role: str = "patient",
+    conversation_id: str = "",
+    history: Optional[list[dict[str, str]]] = None,
+    max_iterations: int = 4,
+) -> str:
+    """Run one natural-language CRUD turn using Groq GPT-OSS-120B with bound tools."""
+    tools = build_hospital_crud_tools(
+        user_id=user_id,
+        user_name=user_name,
+        user_email=user_email,
+        user_role=user_role,
+        conversation_id=conversation_id,
+    )
+    tool_map = {t.name: t for t in tools}
+
+    llm = ChatGroq(
+        model=GROQ_MODEL,
+        api_key=GROQ_API_KEY,
+        temperature=0.2,
+        request_timeout=20,
+        max_retries=1,
+    ).bind_tools(tools)
+
+    # Check if there is an active pending write action in Redis awaiting confirmation
+    pending = await get_pending_action(conversation_id) if conversation_id else None
+
+    system_prompt = _CRUD_SYSTEM_PROMPT
+    if pending:
+        system_prompt += (
+            f"\n\nCURRENT PENDING ACTION AWAITING USER CONFIRMATION:\n"
+            f"{json.dumps(pending)}\n"
+            "If the user confirms (e.g., 'yes', 'confirm', 'go ahead'), call the corresponding tool "
+            "with confirmed=True using the exact parameters above. If the user declines, clear the request."
+        )
+
+    messages: list[Any] = [SystemMessage(content=system_prompt)]
+    for msg in history or []:
+        role = msg.get("role")
+        content = msg.get("content", "")
+        if role == "user":
+            messages.append(HumanMessage(content=content))
+        elif role == "assistant":
+            messages.append(AIMessage(content=content))
+    messages.append(HumanMessage(content=transcript))
+
+    for _ in range(max_iterations):
+        ai_msg = await llm.ainvoke(messages)
+        messages.append(ai_msg)
+
+        tool_calls = getattr(ai_msg, "tool_calls", None) or []
+        if not tool_calls:
+            return str(ai_msg.content or "").strip()
+
+        for call in tool_calls:
+            name = call.get("name", "")
+            args = call.get("args") or {}
+            call_id = call.get("id", name)
+            tool = tool_map.get(name)
+            if tool is None:
+                result = json.dumps({"status": "error", "message": f"Unknown tool: {name}"})
+            else:
+                result = await tool.ainvoke(args)
+            messages.append(ToolMessage(content=str(result), tool_call_id=call_id))
+
+    return "I'm sorry, I couldn't complete that request right now. Please try again."
+

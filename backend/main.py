@@ -1,3 +1,17 @@
+import sys
+
+# Windows consoles/redirects default to cp1252, so printing a
+# transcript in Hindi, Kannada, Tamil, etc. would raise
+# UnicodeEncodeError and kill the whole voice session. Force UTF-8
+# with replacement so logging can never crash a request.
+for _stream_name in ("stdout", "stderr"):
+    _stream = getattr(sys, _stream_name, None)
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

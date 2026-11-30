@@ -15,6 +15,7 @@ so semantic retrieval can never break a live voice turn.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 
 from config import (
@@ -31,7 +32,21 @@ logger = logging.getLogger(__name__)
 # Minimum similarity score for a past-conversation snippet to count.
 SCORE_THRESHOLD = 0.25
 
+# After a network failure, skip semantic recall for this long so a dead
+# route costs one bounded delay instead of one per turn.
+_DEGRADED_COOLDOWN_SECONDS = 60.0
+_degraded_until = 0.0
+
 _collection_ready = False
+
+
+def _mark_degraded() -> None:
+    global _degraded_until
+    _degraded_until = time.monotonic() + _DEGRADED_COOLDOWN_SECONDS
+
+
+def _is_degraded() -> bool:
+    return time.monotonic() < _degraded_until
 
 
 def semantic_enabled() -> bool:
@@ -97,6 +112,9 @@ def store_exchange(
     if not semantic_enabled():
         return False
 
+    if _is_degraded():
+        return False
+
     combined = (
         f"Caller said: {user_text.strip()}\n"
         f"Receptionist replied: {ai_text.strip()}"
@@ -134,6 +152,7 @@ def store_exchange(
 
     except Exception as error:
         logger.warning("store_exchange failed: %r", error)
+        _mark_degraded()
         return False
 
 
@@ -147,6 +166,9 @@ def search_relevant(
     Only searches this user's own exchanges. Failure -> [].
     """
     if not semantic_enabled() or not query.strip():
+        return []
+
+    if _is_degraded():
         return []
 
     try:
@@ -185,4 +207,5 @@ def search_relevant(
 
     except Exception as error:
         logger.warning("search_relevant failed: %r", error)
+        _mark_degraded()
         return []

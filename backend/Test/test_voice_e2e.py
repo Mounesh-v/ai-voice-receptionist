@@ -67,8 +67,26 @@ def silence(seconds: float) -> bytes:
 
 
 async def make_utterance(text: str) -> bytes:
-    """Synthesize speech and return 16 kHz PCM16 with silence padding."""
-    pcm24 = await generate_speech_pcm(text, "en-IN")
+    """Synthesize speech and return 16 kHz PCM16 with silence padding.
+
+    Sarvam occasionally throttles WS connects (connect timeout), so
+    retry with backoff before giving up.
+    """
+    last_error: Exception | None = None
+
+    for attempt in range(4):
+        try:
+            pcm24 = await generate_speech_pcm(text, "en-IN")
+            break
+        except Exception as error:
+            last_error = error
+            wait = 8 * (attempt + 1)
+            print(f"TTS synth attempt {attempt + 1} failed "
+                  f"({error!r}); retrying in {wait}s")
+            await asyncio.sleep(wait)
+    else:
+        raise RuntimeError("TTS synthesis failed") from last_error
+
     pcm16 = resample_pcm16(pcm24, TTS_RATE, MIC_RATE)
     return silence(0.4) + pcm16 + silence(1.5)
 
@@ -87,6 +105,8 @@ async def run_utterance(ws, pcm: bytes, timeout: float = 90.0) -> list:
 
     async def receiver():
         deadline = time.monotonic() + timeout
+        seen_response = False
+
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -104,13 +124,20 @@ async def run_utterance(ws, pcm: bytes, timeout: float = 90.0) -> list:
             kind = data.get("type")
             if kind == "transcript":
                 stop_sending.set()
-            if kind in ("ai_done", "error", "fallback"):
+            if kind == "ai_response":
+                seen_response = True
+            if kind in ("error", "fallback"):
+                return
+            # ai_done without a response means the turn was barge-in
+            # cancelled (STT split the utterance); the queued fragment
+            # starts the next turn, so keep reading until a real
+            # ai_response + ai_done pair arrives.
+            if kind == "ai_done" and seen_response:
                 return
 
     async def sender():
         for offset in range(0, len(pcm), FRAME_BYTES):
             if stop_sending.is_set():
-                print("sender stopped at transcript")
                 return
             await ws.send(pcm[offset:offset + FRAME_BYTES])
             await asyncio.sleep(0.01)
@@ -130,41 +157,43 @@ async def run_utterance(ws, pcm: bytes, timeout: float = 90.0) -> list:
 
 def assert_turn_shape(messages: list, label: str) -> dict:
     types = [m.get("type") for m in messages]
+    print(f"{label} messages: {types}")
 
-    assert "transcript" in types, f"{label}: no transcript: {types}"
+    transcripts = [
+        m["transcript"] for m in messages
+        if m.get("type") == "transcript" and m.get("transcript")
+    ]
+    responses = [
+        m for m in messages if m.get("type") == "ai_response"
+    ]
+
+    assert transcripts, f"{label}: no transcript: {types}"
     assert "ai_thinking" in types, f"{label}: no ai_thinking: {types}"
-    assert "ai_response" in types, f"{label}: no ai_response: {types}"
+    assert responses, f"{label}: no ai_response: {types}"
     assert types[-1] == "ai_done", f"{label}: last msg not ai_done: {types}"
 
-    # Ordering: transcript < ai_thinking < ai_response < ai_done
-    assert (
-        types.index("transcript")
-        < types.index("ai_thinking")
-        < types.index("ai_response")
-        < types.index("ai_done")
-    ), f"{label}: bad ordering: {types}"
+    last_response_index = max(
+        i for i, m in enumerate(messages)
+        if m.get("type") == "ai_response"
+    )
+    assert types.index("ai_thinking") < last_response_index, (
+        f"{label}: bad ordering: {types}"
+    )
 
-    # Binary TTS audio must have arrived after ai_response.
+    # Binary TTS audio must follow the last ai_response.
     binary_after = [
         i for i, m in enumerate(messages)
-        if m.get("type") == "__binary__"
-        and i > types.index("ai_response")
+        if m.get("type") == "__binary__" and i > last_response_index
     ]
     assert binary_after, f"{label}: no TTS PCM frames after ai_response"
 
-    response_msg = next(
-        m for m in messages if m.get("type") == "ai_response"
-    )
+    response_msg = responses[-1]
     assert response_msg.get("response"), f"{label}: empty response"
     assert response_msg.get("language"), f"{label}: missing language"
 
-    transcript_msg = next(
-        m for m in messages if m.get("type") == "transcript"
-    )
-    assert transcript_msg.get("transcript"), f"{label}: empty transcript"
-
     return {
-        "transcript": transcript_msg["transcript"],
+        "transcripts": transcripts,
+        "transcript": transcripts[-1],
         "response": response_msg["response"],
         "language": response_msg["language"],
         "binary_frames": len(binary_after),

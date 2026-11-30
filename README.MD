@@ -38,6 +38,7 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **Appointment management** | REST endpoints for slot availability, booking, cancellation, rescheduling with slot-conflict prevention |
 | **Customer profiles** | Persistent patient profile storage (phone, address, DOB, emergency contact) |
 | **Conversation history** | Every voice turn persisted to MongoDB (`conversations` + `conversation_messages`) |
+| **Conversational memory** | LangGraph turn orchestrator with rolling per-user summaries, long-term facts, and semantic recall that survives across sessions |
 | **Authentication & RBAC** | Session-based auth with `user` and `admin` roles (HttpOnly cookie, Redis-backed) |
 | **Patient portal** | Dashboard, live AI receptionist, booking, appointment history, profile, hospital info |
 | **Admin dashboard** | Admins manage appointments, doctors, patients, knowledge base, reports, and settings |
@@ -65,7 +66,10 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **Server** | Uvicorn | `>=0.30.0` — ASGI server with hot reload |
 | **Language** | Python | 3.11+ recommended |
 | **LLM** | Groq (via LangChain) | `langchain-groq>=1.1.0`, model: `openai/gpt-oss-120b` |
-| **LLM Orchestration** | LangChain Core | `langchain-core>=1.0.0` |
+| **LLM Orchestration** | LangChain Core | `langchain-core>=1.8.5` |
+| **Turn Orchestration** | LangGraph | `langgraph>=1.2.0` — StateGraph turn pipeline with MongoDB checkpointer |
+| **Checkpointing** | LangGraph MongoDB | `langgraph-checkpoint-mongodb>=0.5.0` — durable per-conversation state |
+| **Tokenization** | tiktoken | `>=0.14.0` — context budgeting (`o200k_base`) |
 | **Speech-to-Text** | Sarvam AI | `sarvamai` SDK — streaming STT, model `saaras:v4`, 16 kHz, VAD signals for barge-in |
 | **Text-to-Speech** | Sarvam AI | `sarvamai` SDK — model `bulbul:v3`, speaker `shubh`, linear PCM @ 24 kHz |
 | **Embeddings** | Google Gemini | `google-genai`, model: `gemini-embedding-2`, 768 dimensions |
@@ -80,7 +84,7 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **WebSockets** | websockets | `>=13.0` |
 | **Config** | python-dotenv | `>=1.0.0` |
 
-> **Note:** `requirements.txt` still carries legacy entries (`deepgram-sdk`, `faster-whisper`, `chromadb`) from the previous voice stack. The live pipeline uses `sarvamai` — install it with `pip install sarvamai` if it is missing from your environment.
+> **Note:** `requirements.txt` still carries legacy entries (`deepgram-sdk`, `faster-whisper`, `chromadb`) from the previous voice stack. The live pipeline uses `sarvamai` (pinned in `requirements.txt`).
 
 ### Frontend
 
@@ -182,6 +186,53 @@ flowchart TD
     DOCS --> VS
 ```
 
+### Conversational Memory (LangGraph)
+
+Every voice turn runs through a LangGraph `StateGraph` keyed by `thread_id = conversation_id`, with a `MongoDBSaver` checkpointer persisting graph state:
+
+```mermaid
+flowchart TD
+    VP["api/voice.py\nhandle_turn()"] --> LG["services/orchestrator.py\nrun_turn() · LangGraph StateGraph\nthread_id = conversation_id"]
+
+    subgraph Graph["LangGraph turn pipeline"]
+        LM["load_memory\nsummary + facts + recent history"] --> DR["decide_route\nkeywords → appointment | rag | general"]
+        DR -->|appointment| AP["appointment_node\nstage-based tool agent"]
+        DR -->|rag| RET["retrieve_rag\nQdrant business_documents"]
+        DR -->|general| BC["build_context_node"]
+        RET --> BC["build_context_node\ntoken-budgeted prompt"]
+        BC --> GEN["generate_node\nGroq openai/gpt-oss-120b"]
+        AP --> GEN
+    end
+
+    LM --> MONGO[("MongoDB\nuser_conversation_summaries\nuser_memory_facts")]
+    LM --> SEM[("Qdrant\nconversation_memories")]
+    LG --> CP[("MongoDB\ncheckpoints + checkpoint_writes")]
+    GEN --> TTS["StreamingSpeech\n→ browser PCM"]
+
+    VP --> BG["schedule_memory_update()\nfire-and-forget background task"]
+    BG --> UPD["services/memory/updater.py"]
+    UPD --> MONGO
+    UPD --> SEM
+```
+
+| Component | File | Role |
+|---|---|---|
+| Orchestrator | `services/orchestrator.py` | LangGraph nodes (`load_memory` → `decide_route` → route nodes → `generate_node`), `MongoDBSaver` checkpointer, appointment ladder |
+| Token budgeting | `services/memory/tokens.py` | tiktoken `o200k_base` counting with chars/4 fallback |
+| Stores | `services/memory/stores.py` | Rolling summary + long-term facts CRUD (deduped, capped at `MEMORY_MAX_FACTS`) |
+| Context builder | `services/memory/context_builder.py` | Trims history/summary/facts/retrieved docs to `MEMORY_CONTEXT_TOKEN_BUDGET` (RAG reserve 40%, memory block 55%) |
+| Semantic recall | `services/memory/semantic.py` | Indexes exchanges into Qdrant `conversation_memories`, retrieves with score ≥ 0.25 |
+| Background updater | `services/memory/updater.py` | After each turn: rolling summary past `MEMORY_SUMMARY_TRIGGER_TOKENS`, fact extraction every N turns, semantic indexing |
+
+**Memory layers per turn:**
+
+1. **Short-term** — recent messages (`MEMORY_RECENT_MESSAGES`) from the conversation store + LangGraph checkpoint state.
+2. **Rolling summary** — LLM-distilled summary of older history (`user_conversation_summaries`, per `user_id`, with `cutoff_at` so recent messages are never double-counted).
+3. **Long-term facts** — stable attributes ("Name is Samuel", "Allergic to penicillin") extracted in the background into `user_memory_facts` (per `user_id`, survives across conversations).
+4. **Semantic recall** — optional Qdrant search over past exchanges (`MEMORY_SEMANTIC_ENABLED`, defaults to `QDRANT_ENABLED`).
+
+All layers are assembled by the context builder into a `CALLER CONTEXT` block injected into the system prompt; `/api/chat` remains stateless and does not use the memory layer.
+
 ---
 
 ## 4. Project Structure
@@ -213,6 +264,7 @@ ai-voice-receptionist/
 │   │   └── documents.py             # /api/documents/* — PDF ingestion and RAG indexing
 │   │
 │   ├── services/                    # Business logic layer — reusable, testable
+│   │   ├── orchestrator.py          # ★ LangGraph turn pipeline + MongoDBSaver checkpointer
 │   │   ├── chat.py                  # LangChain chain: system prompt + RAG context + Groq
 │   │   ├── rag.py                   # RAG orchestrator: embed question → Qdrant search
 │   │   ├── embeddings.py            # Gemini embedding-2 client (768-dim)
@@ -222,6 +274,12 @@ ai-voice-receptionist/
 │   │   ├── appointment_agent.py     # LLM tool-calling appointment flow (state machine)
 │   │   ├── appointment_tools.py     # find_doctors / check_doctor_availability tools
 │   │   ├── conversation_memory.py   # Persist conversations + messages to MongoDB
+│   │   ├── memory/                  # LangGraph memory layer
+│   │   │   ├── tokens.py            # tiktoken budgeting (o200k_base)
+│   │   │   ├── stores.py            # Rolling summary + long-term facts CRUD
+│   │   │   ├── context_builder.py   # Token-budgeted prompt assembly
+│   │   │   ├── semantic.py          # Qdrant conversation_memories index/search
+│   │   │   └── updater.py           # Background summary/facts/semantic updates
 │   │   ├── security.py              # bcrypt password hashing + secrets session ID
 │   │   └── stt/                     # Legacy local STT artifacts (sravaani model cache)
 │   │
@@ -251,7 +309,12 @@ ai-voice-receptionist/
 │       ├── test_appointment_agent.py# Appointment agent tests
 │       ├── test_appointment_availability.py / test_availability.py
 │       ├── test_doctor_lookup.py    # Doctor directory tests
-│       └── test_sarvam.py           # Sarvam STT/TTS connectivity tests
+│       ├── test_sarvam.py           # Sarvam STT/TTS connectivity tests
+│       ├── test_orchestrator.py     # LangGraph turn pipeline + memory recall tests
+│       ├── test_memory_stores.py    # Summary/facts store tests
+│       ├── test_context_builder.py  # Token budgeting tests
+│       ├── test_memory_updater.py   # Background summary/facts update tests
+│       └── test_voice_e2e.py        # ★ Live WS end-to-end (auth → STT → AI → TTS)
 │
 └── frontend/                        # Next.js application (portal + admin)
     ├── package.json                 # Next.js 16, React 19, Tailwind 4, lucide-react, recharts
@@ -481,6 +544,66 @@ Distance metric: **Cosine similarity**. Chunks are produced by `RecursiveCharact
 
 ---
 
+### MongoDB — `user_conversation_summaries` (LangGraph memory)
+
+Rolling summary of a user's older conversation history, rewritten after each turn when history exceeds `MEMORY_SUMMARY_TRIGGER_TOKENS`:
+
+```json
+{
+  "user_id": "ObjectId-string",
+  "summary": "Samuel asked about cardiology appointments…",
+  "cutoff_at": "ISODate",
+  "updated_at": "ISODate"
+}
+```
+
+Unique index on `user_id` (one summary per user). `cutoff_at` marks where the summary ends so only newer messages are summarized next time.
+
+---
+
+### MongoDB — `user_memory_facts` (LangGraph memory)
+
+Stable, long-term facts extracted from conversations (background task, every `MEMORY_FACT_EXTRACT_EVERY` user turns):
+
+```json
+{
+  "user_id": "ObjectId-string",
+  "facts": ["Name is Samuel", "Allergic to penicillin", "Prefers Hindi replies"],
+  "updated_at": "ISODate"
+}
+```
+
+Unique index on `user_id`. Deduplicated on insert and capped at `MEMORY_MAX_FACTS` (oldest dropped first).
+
+---
+
+### MongoDB — `checkpoints` + `checkpoint_writes` (LangGraph)
+
+LangGraph `MongoDBSaver` collections holding the per-conversation graph state (`thread_id = conversation_id`): message list, route decisions, and node writes. Written on every `run_turn()` so a conversation can resume mid-graph.
+
+---
+
+### Qdrant — `conversation_memories` collection (LangGraph memory)
+
+Semantic index of past user/assistant exchanges for cross-session recall:
+
+```json
+{
+  "vector": [0.123, -0.456, ...],
+  "payload": {
+    "text": "User: I'm allergic to penicillin. Assistant: Noted…",
+    "user_id": "ObjectId-string",
+    "conversation_id": "uuid4-string",
+    "role": "user | assistant",
+    "timestamp": "ISODate"
+  }
+}
+```
+
+Retrieval uses cosine similarity with score ≥ `0.25`, limited to `MEMORY_SEMANTIC_TOP_K` results, filtered by `user_id`. Created lazily on first use; enabled by `MEMORY_SEMANTIC_ENABLED` (defaults to `QDRANT_ENABLED`).
+
+---
+
 ### Pydantic Request/Response Schemas (`models/user.py`)
 
 | Schema | Used In | Fields |
@@ -688,6 +811,17 @@ QDRANT_COLLECTION_NAME=business_documents
 
 # ── RAG ──────────────────────────────────────────────────
 RAG_DEFAULT_BUSINESS_ID=your-hospital-id    # Used by voice sessions to scope Qdrant search
+
+# ── Conversational Memory (LangGraph) ────────────────────
+MEMORY_ENABLED=True                         # Master switch for the memory layer
+MEMORY_CONTEXT_TOKEN_BUDGET=3000            # Total prompt budget (tokens)
+MEMORY_SUMMARY_TRIGGER_TOKENS=1800          # Roll history into summary past this size
+MEMORY_RECENT_MESSAGES=10                   # Recent messages always kept verbatim
+MEMORY_MAX_FACTS=25                         # Cap on long-term facts per user
+MEMORY_FACT_EXTRACT_EVERY=1                 # Extract facts every N user turns (0 = off)
+MEMORY_SEMANTIC_ENABLED=True                # Defaults to QDRANT_ENABLED when unset
+MEMORY_SEMANTIC_TOP_K=3                     # Qdrant hits injected per turn
+QDRANT_MEMORY_COLLECTION_NAME=conversation_memories
 
 # ── Legacy (still read by config.py, unused by the voice pipeline) ──
 DEEPGRAM_API_KEY=
@@ -948,6 +1082,24 @@ curl -X POST http://localhost:8000/api/documents/index \
 ```
 
 Set `RAG_DEFAULT_BUSINESS_ID=your-hospital-id` in `.env` so voice sessions use these documents.
+
+---
+
+### NLP-Based MongoDB CRUD Tools (Groq GPT-OSS-120B + LangGraph)
+
+`backend/services/crud_tools.py` exposes predefined, Pydantic-validated hospital database tools bound to the authenticated caller's session (`user_id`, `user_name`, `user_email`, `user_role`) and integrated into `backend/services/orchestrator.py` via `crud_node`:
+
+| Tool | Intent | Pydantic Schema | Confirmation Required |
+|---|---|---|---|
+| `check_doctor_availability` | READ | `CheckDoctorAvailabilityInput` | No |
+| `lookup_appointments` | READ | `LookupAppointmentsInput` | No |
+| `book_appointment` | CREATE | `BookAppointmentInput` | Yes (`confirmed=True`) |
+| `reschedule_appointment` | UPDATE | `RescheduleAppointmentInput` | Yes (`confirmed=True`) |
+| `cancel_appointment` | DELETE | `CancelAppointmentInput` | Yes (`confirmed=True`) |
+
+- **No arbitrary DB access:** The LLM only invokes these 5 predefined `StructuredTool`s and never accesses MongoDB directly.
+- **Auth & Ownership:** Unauthenticated calls return `unauthorized`, and write operations delegate to `api.appointments` service functions which enforce ownership/RBAC.
+- **Confirmation Gate:** `CREATE`, `UPDATE`, and `DELETE` tools return `confirmation_required` until `confirmed=True` is passed after explicit user confirmation.
 
 ---
 

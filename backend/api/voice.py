@@ -148,18 +148,43 @@ async def voice(websocket: WebSocket):
 
             async def mic_to_stt():
                 """
-                Browser microphone (16 kHz PCM16) -> Sarvam STT.
+                Browser client -> audio bytes or JSON text message.
 
-                This task NEVER waits for the LLM or TTS.
+                Receives both binary microphone chunks (forwarded to STT)
+                and JSON text messages (inserted into turn_queue).
                 """
                 try:
                     while True:
+                        msg = await websocket.receive()
+                        if msg["type"] == "websocket.disconnect":
+                            raise WebSocketDisconnect()
 
-                        audio_chunk = (
-                            await websocket.receive_bytes()
-                        )
+                        # 1. Binary audio chunk from microphone
+                        if "bytes" in msg and msg["bytes"]:
+                            await stt.send_pcm(msg["bytes"])
 
-                        await stt.send_pcm(audio_chunk)
+                        # 2. Text message from chat input box
+                        elif "text" in msg and msg["text"]:
+                            try:
+                                payload = json.loads(msg["text"])
+                                if payload.get("type") == "text_input":
+                                    user_text = str(payload.get("text", "")).strip()
+                                    if user_text:
+                                        print(f"Text Turn ({selected_language}): {user_text}")
+                                        # Caller sends text while AI is speaking -> barge-in
+                                        await interrupt_ai()
+
+                                        await send_json({
+                                            "type": "transcript",
+                                            "transcript": user_text,
+                                            "is_final": True,
+                                            "language": selected_language,
+                                        })
+
+                                        await persist_message("user", user_text)
+                                        await turn_queue.put((user_text, selected_language))
+                            except json.JSONDecodeError:
+                                pass
 
                 except WebSocketDisconnect:
                     print("Browser disconnected")
@@ -293,6 +318,7 @@ async def voice(websocket: WebSocket):
                         transcript=transcript,
                         user_name=current_user.get("name") or "",
                         user_email=current_user.get("email") or "",
+                        user_role=current_user.get("role") or "patient",
                     )
 
                     answer = result.get("response") or ""
@@ -460,6 +486,15 @@ async def voice(websocket: WebSocket):
                 for task in tasks:
 
                     if task.cancelled():
+                        continue
+
+                    # asyncio.wait() returns as soon as the FIRST
+                    # exception is raised, so sibling tasks can still
+                    # be pending. Calling .exception() on a pending
+                    # task raises InvalidStateError, which would mask
+                    # the original failure - cancel instead.
+                    if not task.done():
+                        task.cancel()
                         continue
 
                     error = task.exception()

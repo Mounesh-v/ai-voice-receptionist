@@ -10,15 +10,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { reportAnalytics, reportDateRanges } from "@/data/reports";
-import type { ReportDateRange } from "@/types/reports";
+import { reportDateRanges } from "@/data/reports";
+import type { DepartmentMetric, ReportDateRange } from "@/types/reports";
 
 export function DepartmentAnalyticsChart({
   dateRange,
+  departments,
 }: {
   dateRange: ReportDateRange;
+  departments: DepartmentMetric[];
 }) {
-  const departments = reportAnalytics[dateRange].departments;
   const rangeLabel =
     reportDateRanges.find((range) => range.value === dateRange)?.label ?? "";
 

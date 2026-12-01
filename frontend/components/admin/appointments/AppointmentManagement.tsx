@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarPlus, ChevronRight, House } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { mapAppointments, mapDoctors, mapPatients } from "@/lib/mappers";
+import {
+  mapAppointment,
+  mapAppointments,
+  mapDoctors,
+  mapPatients,
+  statusToBackend,
+  type BackendAppointment,
+  type BackendCustomer,
+  type BackendDoctor,
+} from "@/lib/mappers";
 import { AppointmentDetailsDialog } from "@/components/admin/appointments/AppointmentDetailsDialog";
 import { AppointmentFilters } from "@/components/admin/appointments/AppointmentFilters";
 import { AppointmentFormDialog } from "@/components/admin/appointments/AppointmentFormDialog";
@@ -38,19 +47,6 @@ type FormState =
   | { mode: "edit"; appointment: Appointment }
   | null;
 
-type BackendAppointmentPayload = {
-  appointment_id: string;
-  user_id: string;
-  customer_name?: string;
-  doctor_id: string;
-  doctor_name?: string;
-  department?: string | null;
-  service: string;
-  reason?: string | null;
-  appointment_start: string;
-  status: string;
-};
-
 function toUtcIso(date: string, time: string): string {
   const [y, m, d] = date.split("-").map(Number);
   const [hh, mm] = time.split(":").map(Number);
@@ -76,30 +72,61 @@ export function AppointmentManagement() {
     useState<Appointment | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const [apptRes, doctorRes, patientRes] = await Promise.all([
-        api.get<{ appointments: BackendAppointmentPayload[] }>("/api/appointments"),
-        api.get<{ doctors: unknown[] }>("/api/doctors?include_unavailable=false"),
-        api.get<{ customers: unknown[] }>("/api/customers"),
-      ]);
-      setAppointments(mapAppointments(apptRes.appointments || []));
-      setDoctors(mapDoctors((doctorRes.doctors || []) as never));
-      setPatients(mapPatients((patientRes.customers || []) as never));
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Could not load appointments.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const doctorsById = useMemo(
+    () => Object.fromEntries(doctors.map((doctor) => [doctor.id, doctor])),
+    [doctors],
+  );
+
+  const doctorFilterOptions = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...doctors.map((d) => d.name),
+          ...appointments.map((a) => a.doctorName),
+        ].filter(Boolean)),
+      ].sort((a, b) => a.localeCompare(b)),
+    [doctors, appointments],
+  );
+
+  const departmentFilterOptions = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...doctors.map((d) => d.department),
+          ...appointments.map((a) => a.department),
+        ].filter(Boolean)),
+      ].sort((a, b) => a.localeCompare(b)),
+    [doctors, appointments],
+  );
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    let cancelled = false;
+    Promise.all([
+      api.get<{ appointments: BackendAppointment[] }>("/api/appointments"),
+      api.get<{ doctors: BackendDoctor[] }>("/api/doctors?include_unavailable=true"),
+      api.get<{ customers: BackendCustomer[] }>("/api/customers"),
+    ])
+      .then(([apptRes, doctorRes, patientRes]) => {
+        if (cancelled) return;
+        const mappedDoctors = mapDoctors(doctorRes.doctors || []);
+        const lookup = Object.fromEntries(mappedDoctors.map((d) => [d.id, d]));
+        setDoctors(mappedDoctors);
+        setAppointments(mapAppointments(apptRes.appointments || [], lookup));
+        setPatients(mapPatients(patientRes.customers || []));
+        setLoadError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load appointments.",
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filteredAppointments = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -165,51 +192,48 @@ export function AppointmentManagement() {
     try {
       if (formState.mode === "edit") {
         const existing = formState.appointment;
-        const timeChanged =
-          existing.date !== values.date || existing.time !== values.time;
         const newIso = toUtcIso(values.date, values.time);
-
-        if (values.status === "Cancelled" && existing.status !== "Cancelled") {
-          await api.patch(`/api/appointments/${existing.id}/cancel`);
-        } else if (
-          timeChanged &&
-          existing.status !== "Cancelled" &&
-          values.status !== "Cancelled"
-        ) {
-          await api.patch(`/api/appointments/${existing.id}/reschedule`, {
-            new_start: newIso,
-          });
-        }
+        const updated = await api.patch<BackendAppointment>(
+          `/api/appointments/${existing.id}`,
+          {
+            doctor_id: values.doctorId || existing.doctorId,
+            service: values.appointmentType,
+            department: values.department,
+            reason: values.reason,
+            appointment_start: newIso,
+            status: statusToBackend(values.status),
+          },
+        );
+        const mapped = mapAppointment(updated, doctorsById);
 
         setAppointments((current) =>
           current.map((appointment) =>
-            appointment.id === existing.id
-              ? {
-                  ...appointment,
-                  ...values,
-                  doctorId: values.doctorId ?? appointment.doctorId,
-                }
-              : appointment,
+            appointment.id === existing.id ? mapped : appointment,
           ),
         );
-        setAnnouncement(`${values.patientName}'s appointment was updated.`);
+        setAnnouncement(`${mapped.patientName || values.patientName}'s appointment was updated.`);
       } else {
         if (!values.doctorId) {
           setFormError("Select a doctor.");
           return;
         }
+        if (!values.patientId) {
+          setFormError("Select a patient.");
+          return;
+        }
         const payload = {
+          user_id: values.patientId,
           doctor_id: values.doctorId,
           service: values.appointmentType,
           appointment_start: toUtcIso(values.date, values.time),
           reason: values.reason,
           department: values.department,
         };
-        const created = await api.post<BackendAppointmentPayload>(
+        const created = await api.post<BackendAppointment>(
           "/api/appointments",
           payload,
         );
-        const mapped = mapAppointments([created])[0];
+        const mapped = mapAppointment(created, doctorsById);
         setAppointments((current) => [mapped, ...current]);
         setAnnouncement("Appointment booked successfully.");
       }
@@ -316,6 +340,8 @@ export function AppointmentManagement() {
           <AppointmentStats appointments={appointments} />
 
           <AppointmentFilters
+            departments={departmentFilterOptions}
+            doctors={doctorFilterOptions}
             filters={filters}
             onChange={updateFilters}
             onReset={resetFilters}

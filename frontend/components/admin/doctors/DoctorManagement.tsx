@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
-import { mapDoctors } from "@/lib/mappers";
+import { mapDoctor, mapDoctors, type BackendDoctor } from "@/lib/mappers";
 import { doctorDepartments } from "@/data/doctors";
 import { DoctorFormDialog } from "@/components/admin/doctors/DoctorFormDialog";
 import {
@@ -47,25 +47,6 @@ const defaultFilters: DoctorFiltersState = {
   availability: "All",
 };
 
-type BackendDoctor = {
-  doctor_id: string;
-  name: string;
-  email?: string | null;
-  phone?: string | null;
-  department?: string | null;
-  specialization: string;
-  qualification?: string | null;
-  experience?: number | null;
-  consultation_fee?: number | null;
-  availability?: string;
-  available?: boolean;
-  location?: string | null;
-  languages?: string[];
-  bio?: string | null;
-  photo_url?: string | null;
-  schedule?: Partial<DoctorSchedule>;
-};
-
 export function DoctorManagement() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,28 +70,30 @@ export function DoctorManagement() {
     [],
   );
 
-  const loadDoctors = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const res = await api.get<{ doctors: BackendDoctor[] }>(
-        "/api/doctors?include_unavailable=true",
-      ).catch(async () =>
-        api.get<{ doctors: BackendDoctor[] }>("/api/doctors"),
-      );
-      setDoctors(mapDoctors(res.doctors || []));
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Could not load doctors.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void loadDoctors();
-  }, [loadDoctors]);
+    let cancelled = false;
+    api
+      .get<{ doctors: BackendDoctor[] }>("/api/doctors?include_unavailable=true")
+      .catch(async () =>
+        api.get<{ doctors: BackendDoctor[] }>("/api/doctors"),
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setDoctors(mapDoctors(res.doctors || []));
+        setLoadError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load doctors.",
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filteredDoctors = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -142,6 +125,17 @@ export function DoctorManagement() {
       [...new Set(doctors.map((doctor) => doctor.specialization))].sort(
         (first, second) => first.localeCompare(second),
       ),
+    [doctors],
+  );
+
+  const departments = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...doctorDepartments,
+          ...doctors.map((doctor) => doctor.department).filter(Boolean),
+        ]),
+      ].sort((first, second) => first.localeCompare(second)),
     [doctors],
   );
 
@@ -207,43 +201,54 @@ export function DoctorManagement() {
 
     setSaving(true);
     try {
+      let photoUrl = values.photoUrl ?? editedDoctor?.photoUrl;
+      if (photoFile) {
+        photoUrl = URL.createObjectURL(photoFile);
+        objectUrls.current.add(photoUrl);
+      }
+
+      const payload = {
+        name: values.name,
+        email: values.email || undefined,
+        phone: values.phone || undefined,
+        department: values.department || undefined,
+        specialization: values.specialization,
+        qualification: values.qualification || undefined,
+        experience: values.experienceYears,
+        consultation_fee: values.consultationFee,
+        availability: values.availability,
+        available: values.availability === "Available",
+        location: values.location || undefined,
+        languages: values.languages,
+        bio: values.bio || undefined,
+        schedule: values.schedule,
+      };
+
       if (editedDoctor) {
-        // Backend has no doctor update endpoint — keep edits in local state.
+        const updated = await api.patch<{ doctor: BackendDoctor }>(
+          `/api/doctors/${editedDoctor.id}`,
+          payload,
+        );
+        const mapped = mapDoctor(updated.doctor);
         setDoctors((current) =>
           current.map((doctor) =>
             doctor.id === editedDoctor.id
-              ? {
-                  ...doctor,
-                  ...values,
-                  photoUrl: values.photoUrl ?? doctor.photoUrl,
-                }
+              ? { ...mapped, photoUrl }
               : doctor,
           ),
         );
-        setAnnouncement(`${values.name} was updated locally (no update API).`);
+        setAnnouncement(`${mapped.name} was updated.`);
       } else {
         const created = await api.post<{ doctor: BackendDoctor }>(
           "/api/doctors",
           {
             id: values.id || undefined,
-            name: values.name,
-            specialization: values.specialization,
-            qualification: values.qualification || undefined,
-            experience: values.experienceYears,
-            available: values.availability === "Available",
+            ...payload,
           },
         );
-        let photoUrl = values.photoUrl;
-        if (photoFile) {
-          photoUrl = URL.createObjectURL(photoFile);
-          objectUrls.current.add(photoUrl);
-        }
-        const mapped = mapDoctors([created.doctor])[0];
-        setDoctors((current) => [
-          { ...mapped, ...values, id: mapped.id, photoUrl, schedule: values.schedule },
-          ...current,
-        ]);
-        setAnnouncement(`${values.name} was added.`);
+        const mapped = mapDoctor(created.doctor);
+        setDoctors((current) => [{ ...mapped, photoUrl }, ...current]);
+        setAnnouncement(`${mapped.name} was added.`);
       }
 
       setFormState(null);
@@ -255,49 +260,91 @@ export function DoctorManagement() {
     }
   };
 
-  const changeAvailability = (
+  const changeAvailability = async (
     doctor: Doctor,
     availability: DoctorAvailability,
   ) => {
-    // No availability API — local state only.
+    setLoadError("");
+    const previous = doctor.availability;
     setDoctors((current) =>
       current.map((item) =>
         item.id === doctor.id ? { ...item, availability } : item,
       ),
     );
+    try {
+      const updated = await api.patch<{ doctor: BackendDoctor }>(
+        `/api/doctors/${doctor.id}`,
+        {
+          availability,
+          available: availability === "Available",
+        },
+      );
+      const mapped = mapDoctor(updated.doctor);
+      setDoctors((current) =>
+        current.map((item) =>
+          item.id === doctor.id ? { ...mapped, photoUrl: item.photoUrl } : item,
+        ),
+      );
+      setAnnouncement(`${doctor.name}'s availability updated to ${availability}.`);
+    } catch (err) {
+      setDoctors((current) =>
+        current.map((item) =>
+          item.id === doctor.id ? { ...item, availability: previous } : item,
+        ),
+      );
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update doctor availability.",
+      );
+    }
   };
 
-  const saveSchedule = (schedule: DoctorSchedule) => {
+  const saveSchedule = async (schedule: DoctorSchedule) => {
     if (!scheduleDoctor) return;
-    setDoctors((current) =>
-      current.map((doctor) =>
-        doctor.id === scheduleDoctor.id
-          ? {
-              ...doctor,
-              schedule: Object.fromEntries(
-                Object.entries(schedule).map(([day, shift]) => [
-                  day,
-                  { ...shift },
-                ]),
-              ) as DoctorSchedule,
-            }
-          : doctor,
-      ),
-    );
-    setScheduleDoctor(null);
+    setLoadError("");
+    const normalized = Object.fromEntries(
+      Object.entries(schedule).map(([day, shift]) => [day, { ...shift }]),
+    ) as DoctorSchedule;
+    try {
+      const updated = await api.patch<{ doctor: BackendDoctor }>(
+        `/api/doctors/${scheduleDoctor.id}`,
+        { schedule: normalized },
+      );
+      const mapped = mapDoctor(updated.doctor);
+      setDoctors((current) =>
+        current.map((doctor) =>
+          doctor.id === scheduleDoctor.id
+            ? { ...mapped, photoUrl: doctor.photoUrl }
+            : doctor,
+        ),
+      );
+      setAnnouncement(`${scheduleDoctor.name}'s weekly schedule was updated.`);
+      setScheduleDoctor(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update doctor schedule.",
+      );
+    }
   };
 
-  const confirmRemove = () => {
+  const confirmRemove = async () => {
     if (!removeDoctor) return;
     const target = removeDoctor;
-    // No delete API — remove from local list only.
-    setDoctors((current) => current.filter((doctor) => doctor.id !== target.id));
-    if (target.photoUrl) {
-      URL.revokeObjectURL(target.photoUrl);
-      objectUrls.current.delete(target.photoUrl);
+    setLoadError("");
+    try {
+      await api.delete(`/api/doctors/${target.id}`);
+      setDoctors((current) => current.filter((doctor) => doctor.id !== target.id));
+      if (target.photoUrl) {
+        URL.revokeObjectURL(target.photoUrl);
+        objectUrls.current.delete(target.photoUrl);
+      }
+      setRemoveDoctor(null);
+      setAnnouncement(`${target.name} was removed.`);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not remove doctor.",
+      );
+      setRemoveDoctor(null);
     }
-    setRemoveDoctor(null);
-    setAnnouncement(`${target.name} was removed from this session.`);
   };
 
   const editDoctor = (doctor: Doctor) => {
@@ -416,7 +463,7 @@ export function DoctorManagement() {
             onChange={(department) =>
               setFilters((current) => ({ ...current, department }))
             }
-            options={doctorDepartments}
+            options={departments}
             value={filters.department}
           />
           <FilterSelect
@@ -509,6 +556,7 @@ export function DoctorManagement() {
         <DoctorFormDialog
           doctor={formState.mode === "edit" ? formState.doctor : undefined}
           initialId={formState.mode === "add" ? formState.initialId : undefined}
+          saving={saving}
           onClose={() => setFormState(null)}
           onSave={saveDoctor}
         />

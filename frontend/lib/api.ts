@@ -106,6 +106,12 @@ export async function apiRequest(
   return response;
 }
 
+function getAuthHeader(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const token = localStorage.getItem("session_id");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -115,6 +121,7 @@ export async function apiFetch<T>(
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...getAuthHeader(),
       ...(options.headers || {}),
     },
   });
@@ -152,6 +159,9 @@ export const api = {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       method: "POST",
       credentials: "include",
+      headers: {
+        ...getAuthHeader(),
+      },
       body: form,
     });
     if (!response.ok) {

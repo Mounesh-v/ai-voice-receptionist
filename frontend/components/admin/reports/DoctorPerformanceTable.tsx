@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowDownUp, ArrowUp } from "lucide-react";
-import { doctorPerformance } from "@/data/reports";
+import type { DoctorPerformance } from "@/types/reports";
 
 type SortKey =
   | "name"
@@ -23,13 +23,17 @@ const columns: { key: SortKey; label: string }[] = [
   { key: "completionRate", label: "Completion rate" },
 ];
 
-export function DoctorPerformanceTable() {
+export function DoctorPerformanceTable({
+  doctorPerformance,
+}: {
+  doctorPerformance: DoctorPerformance[];
+}) {
   const [department, setDepartment] = useState("All departments");
   const [sortKey, setSortKey] = useState<SortKey>("totalAppointments");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const departments = useMemo(
     () => [...new Set(doctorPerformance.map((doctor) => doctor.department))].sort(),
-    [],
+    [doctorPerformance],
   );
   const doctors = useMemo(() => {
     const filtered = doctorPerformance.filter(
@@ -44,7 +48,7 @@ export function DoctorPerformanceTable() {
           : Number(firstValue) - Number(secondValue);
       return sortOrder === "asc" ? comparison : -comparison;
     });
-  }, [department, sortKey, sortOrder]);
+  }, [department, doctorPerformance, sortKey, sortOrder]);
 
   const changeSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -70,7 +74,7 @@ export function DoctorPerformanceTable() {
         <div>
           <h2 className="text-lg font-semibold text-primary">Doctor performance</h2>
           <p className="mt-1 text-sm text-muted">
-            Appointment completion by provider · fictional sample data
+            Appointment completion by provider
           </p>
         </div>
         <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">

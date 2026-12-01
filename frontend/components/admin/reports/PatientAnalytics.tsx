@@ -12,20 +12,24 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  ageDistribution,
-  genderDistribution,
-  reportAnalytics,
-  reportDateRanges,
-} from "@/data/reports";
-import type { DistributionPoint, ReportDateRange } from "@/types/reports";
+import { reportDateRanges } from "@/data/reports";
+import type {
+  DistributionPoint,
+  PatientTrendPoint,
+  ReportDateRange,
+} from "@/types/reports";
 
 export function PatientAnalytics({
   dateRange,
+  patientTrends: data,
+  genderDistribution,
+  ageDistribution,
 }: {
   dateRange: ReportDateRange;
+  patientTrends: PatientTrendPoint[];
+  genderDistribution: DistributionPoint[];
+  ageDistribution: DistributionPoint[];
 }) {
-  const data = reportAnalytics[dateRange].patientTrends;
   const rangeLabel =
     reportDateRanges.find((range) => range.value === dateRange)?.label ?? "";
 
@@ -171,7 +175,7 @@ function DistributionPanel({
                 <span className="truncate">{item.name}</span>
               </span>
               <span className="shrink-0 font-medium text-text">
-                {Math.round((item.value / total) * 100)}%
+                {total > 0 ? Math.round((item.value / total) * 100) : 0}%
               </span>
             </li>
           ))}

@@ -1,14 +1,53 @@
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import uuid4
+
 import pymupdf
-
-from fastapi import APIRouter, File, HTTPException, UploadFile,Form
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pydantic import BaseModel, Field
 
+from config import QDRANT_ENABLED, RAG_DEFAULT_BUSINESS_ID
+from database.mongodb import get_db
+from middleware.auth import AuthenticatedUser, require_admin
 from services.embeddings import generate_embeddings
-from services.vector_store import store_chunks
+from services.vector_store import delete_document_chunks, store_chunks
 
 router = APIRouter()
 
 MAX_PDF_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
+class DocumentUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    category: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    status: Optional[str] = Field(default=None, min_length=1, max_length=50)
+
+
+def _documents_collection():
+    db = get_db()
+    if db is None:
+        return None
+    return db["knowledge_documents"]
+
+
+def _format_document(doc: dict) -> dict:
+    return {
+        "doc_id": doc.get("doc_id") or str(doc.get("_id", "")),
+        "filename": doc.get("filename", "unknown.pdf"),
+        "business_id": doc.get("business_id", ""),
+        "category": doc.get("category", "General Documents"),
+        "description": doc.get("description", ""),
+        "size_bytes": doc.get("size_bytes", 0),
+        "page_count": doc.get("page_count", 0),
+        "chunk_count": doc.get("chunk_count", 0),
+        "stored_count": doc.get("stored_count", 0),
+        "status": doc.get("status", "Active"),
+        "uploaded_by": doc.get("uploaded_by", "Admin"),
+        "upload_date": doc.get("upload_date", ""),
+        "last_updated": doc.get("last_updated", ""),
+    }
 
 
 @router.post("/documents/extract")
@@ -176,14 +215,17 @@ async def chunk_pdf(file: UploadFile = File(...)):
         
 @router.post("/documents/index")
 async def index_pdf(
-    business_id: str = Form(...),
+    business_id: Optional[str] = Form(default=None),
+    category: str = Form(default="General Documents"),
+    description: str = Form(default=""),
+    uploaded_by: str = Form(default="Admin"),
     file: UploadFile = File(...),
 ):
-    if not business_id.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="business_id is required.",
-        )
+    resolved_business_id = (
+        (business_id or "").strip()
+        or RAG_DEFAULT_BUSINESS_ID
+        or "demo-business-001"
+    )
 
     if file.content_type != "application/pdf":
         raise HTTPException(
@@ -205,6 +247,8 @@ async def index_pdf(
             detail="The PDF must be 10 MB or smaller.",
         )
 
+    doc_id = f"DOC-{uuid4().hex[:8].upper()}"
+
     try:
         with pymupdf.open(
             stream=pdf_bytes,
@@ -216,6 +260,7 @@ async def index_pdf(
                     detail="Password-protected PDFs are not supported.",
                 )
 
+            page_count = len(document)
             chunks = []
 
             for page_number, page in enumerate(document, start=1):
@@ -230,7 +275,9 @@ async def index_pdf(
                     chunks.append({
                         "text": text,
                         "metadata": {
+                            "doc_id": doc_id,
                             "filename": file.filename or "unknown.pdf",
+                            "category": category.strip() or "General Documents",
                             "page": page_number,
                             "chunk_index": chunk_index,
                         },
@@ -249,15 +296,42 @@ async def index_pdf(
         stored_count = store_chunks(
             chunks=chunks,
             embeddings=embeddings,
-            business_id=business_id.strip(),
+            business_id=resolved_business_id,
         )
+
+        today = datetime.now(timezone.utc).date().isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        doc_record = {
+            "doc_id": doc_id,
+            "filename": file.filename or "unknown.pdf",
+            "business_id": resolved_business_id,
+            "category": category.strip() or "General Documents",
+            "description": description.strip() or (
+                f"Indexed {len(chunks)} chunks ({stored_count} stored in vector index)."
+            ),
+            "size_bytes": len(pdf_bytes),
+            "page_count": page_count,
+            "chunk_count": len(chunks),
+            "stored_count": stored_count,
+            "status": "Active" if stored_count > 0 or not QDRANT_ENABLED else "Failed",
+            "uploaded_by": uploaded_by.strip() or "Admin",
+            "upload_date": today,
+            "last_updated": today,
+            "created_at": now_iso,
+        }
+
+        col = _documents_collection()
+        if col is not None:
+            col.insert_one(dict(doc_record))
 
         return {
             "message": "PDF indexed successfully.",
+            "doc_id": doc_id,
             "filename": file.filename,
-            "business_id": business_id.strip(),
+            "business_id": resolved_business_id,
             "chunk_count": len(chunks),
             "stored_count": stored_count,
+            "document": _format_document(doc_record),
         }
 
     except HTTPException:
@@ -273,3 +347,82 @@ async def index_pdf(
 
     finally:
         await file.close()
+
+
+@router.get("/documents")
+def list_documents(current_admin: AuthenticatedUser = Depends(require_admin)):
+    col = _documents_collection()
+    if col is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MongoDB connection unavailable",
+        )
+    docs = [
+        _format_document(doc)
+        for doc in col.find().sort("created_at", -1)
+    ]
+    return {
+        "documents": docs,
+        "qdrant_enabled": QDRANT_ENABLED,
+        "business_id": RAG_DEFAULT_BUSINESS_ID or "demo-business-001",
+    }
+
+
+@router.patch("/documents/{doc_id}")
+def update_document(
+    doc_id: str,
+    payload: DocumentUpdateRequest,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    col = _documents_collection()
+    if col is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MongoDB connection unavailable",
+        )
+    existing = col.find_one({"doc_id": doc_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    updates: dict = {}
+    if payload.name is not None:
+        updates["filename"] = payload.name.strip()
+    if payload.category is not None:
+        updates["category"] = payload.category.strip()
+    if payload.description is not None:
+        updates["description"] = payload.description.strip()
+    if payload.status is not None:
+        updates["status"] = payload.status.strip()
+
+    if updates:
+        updates["last_updated"] = datetime.now(timezone.utc).date().isoformat()
+        col.update_one({"doc_id": doc_id}, {"$set": updates})
+        existing.update(updates)
+
+    return {
+        "message": "Document updated successfully",
+        "document": _format_document(existing),
+    }
+
+
+@router.delete("/documents/{doc_id}")
+def delete_document(
+    doc_id: str,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    col = _documents_collection()
+    if col is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MongoDB connection unavailable",
+        )
+    result = col.delete_one({"doc_id": doc_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    qdrant_deleted = delete_document_chunks(doc_id)
+    return {
+        "message": "Document deleted successfully",
+        "doc_id": doc_id,
+        "vectors_deleted": qdrant_deleted,
+    }

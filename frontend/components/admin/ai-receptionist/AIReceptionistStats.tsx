@@ -7,45 +7,66 @@ import {
   PhoneMissed,
 } from "lucide-react";
 
-const stats = [
-  {
-    label: "Total Calls",
-    value: "1,248",
-    comparison: "+8.2% vs previous period",
-    icon: PhoneCall,
-    tone: "bg-sky-50 text-sky-700",
-  },
-  {
-    label: "Successful Calls",
-    value: "1,082",
-    comparison: "+6.4% vs previous period",
-    icon: CircleCheck,
-    tone: "bg-emerald-50 text-emerald-700",
-  },
-  {
-    label: "Missed Calls",
-    value: "42",
-    comparison: "−12.5% vs previous period",
-    icon: PhoneMissed,
-    tone: "bg-amber-50 text-amber-700",
-  },
-  {
-    label: "Appointments Booked",
-    value: "386",
-    comparison: "+4.8% vs previous period",
-    icon: CalendarCheck2,
-    tone: "bg-teal-50 text-secondary",
-  },
-  {
-    label: "Average Call Duration",
-    value: "3m 42s",
-    comparison: "+0m 18s vs previous period",
-    icon: Clock3,
-    tone: "bg-indigo-50 text-indigo-700",
-  },
-];
+export type AIStatsSummary = {
+  totalCalls: number;
+  successfulCalls: number;
+  missedCalls: number;
+  appointmentsBooked: number;
+  avgDurationSeconds: number;
+  conversionPercent: number;
+};
 
-export function AIReceptionistStats() {
+function formatAvgDuration(seconds: number) {
+  if (!seconds) return "0m 00s";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  return `${mins}m ${String(secs).padStart(2, "0")}s`;
+}
+
+export function AIReceptionistStats({
+  stats: summary,
+}: {
+  stats: AIStatsSummary;
+}) {
+  const stats = [
+    {
+      label: "Total Calls",
+      value: summary.totalCalls.toLocaleString(),
+      comparison: "Recorded voice & chat sessions",
+      icon: PhoneCall,
+      tone: "bg-sky-50 text-sky-700",
+    },
+    {
+      label: "Successful Calls",
+      value: summary.successfulCalls.toLocaleString(),
+      comparison: summary.totalCalls
+        ? `${Math.round((summary.successfulCalls / summary.totalCalls) * 100)}% completion rate`
+        : "No sessions yet",
+      icon: CircleCheck,
+      tone: "bg-emerald-50 text-emerald-700",
+    },
+    {
+      label: "Missed Calls",
+      value: summary.missedCalls.toLocaleString(),
+      comparison: "Unanswered or failed turns",
+      icon: PhoneMissed,
+      tone: "bg-amber-50 text-amber-700",
+    },
+    {
+      label: "Appointments Booked",
+      value: summary.appointmentsBooked.toLocaleString(),
+      comparison: `${summary.conversionPercent.toFixed(1)}% conversion rate`,
+      icon: CalendarCheck2,
+      tone: "bg-teal-50 text-secondary",
+    },
+    {
+      label: "Average Call Duration",
+      value: formatAvgDuration(summary.avgDurationSeconds),
+      comparison: "Per recorded session",
+      icon: Clock3,
+      tone: "bg-indigo-50 text-indigo-700",
+    },
+  ];
   return (
     <section
       aria-label="AI receptionist overview"

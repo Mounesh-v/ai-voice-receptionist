@@ -4,6 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, House, Plus } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  mapDocument,
+  mapDocuments,
+  type BackendKnowledgeDocument,
+} from "@/lib/mappers";
 import { DeleteDocumentDialog } from "@/components/admin/knowledge-base/DeleteDocumentDialog";
 import { DocumentCategories } from "@/components/admin/knowledge-base/DocumentCategories";
 import { DocumentFilters } from "@/components/admin/knowledge-base/DocumentFilters";
@@ -13,7 +18,6 @@ import { DocumentTable } from "@/components/admin/knowledge-base/DocumentTable";
 import { DocumentUpload } from "@/components/admin/knowledge-base/DocumentUpload";
 import { KnowledgeBaseOverview } from "@/components/admin/knowledge-base/KnowledgeBaseOverview";
 import { getKnowledgeBaseCounts, KnowledgeBaseStats } from "@/components/admin/knowledge-base/KnowledgeBaseStats";
-import { initialDocuments } from "@/data/documents";
 import type {
   DocumentCategory,
   DocumentFiltersState,
@@ -33,7 +37,11 @@ const defaultFilters: DocumentFiltersState = {
 };
 
 export function KnowledgeBaseManagement() {
-  const [documents, setDocuments] = useState<KnowledgeDocument[]>(initialDocuments);
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [qdrantEnabled, setQdrantEnabled] = useState(true);
+  const [businessId, setBusinessId] = useState("");
   const [filters, setFilters] = useState<DocumentFiltersState>(defaultFilters);
   const [sortKey, setSortKey] = useState<DocumentSortKey>("lastUpdated");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
@@ -52,10 +60,45 @@ export function KnowledgeBaseManagement() {
   const objectUrlsRef = useRef(new Set<string>());
 
   useEffect(() => {
-    const objectUrls = objectUrlsRef.current;
+    let cancelled = false;
+    api
+      .get<{
+        documents: BackendKnowledgeDocument[];
+        qdrant_enabled?: boolean;
+        business_id?: string;
+      }>("/api/documents")
+      .then((res) => {
+        if (cancelled) return;
+        setDocuments(mapDocuments(res.documents || []));
+        if (typeof res.qdrant_enabled === "boolean") {
+          setQdrantEnabled(res.qdrant_enabled);
+        }
+        if (res.business_id) {
+          setBusinessId(res.business_id);
+        }
+        setLoadError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : "Could not load knowledge base documents.",
+        );
+        setLoading(false);
+      });
     return () => {
-      if (uploadTimerRef.current) {
-        window.clearInterval(uploadTimerRef.current);
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const objectUrls = objectUrlsRef.current;
+    const uploadTimer = uploadTimerRef.current;
+    return () => {
+      if (uploadTimer) {
+        window.clearInterval(uploadTimer);
       }
       objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
     };
@@ -138,16 +181,20 @@ export function KnowledgeBaseManagement() {
 
       for (const [index, file] of filesToUpload.entries()) {
         const form = new FormData();
-        form.append("business_id", "hospital-admin");
+        if (businessId) {
+          form.append("business_id", businessId);
+        }
         form.append("category", category);
         form.append("file", file);
 
         const result = await api.upload<{
           message: string;
+          doc_id?: string;
           filename: string;
           business_id: string;
           chunk_count: number;
           stored_count: number;
+          document?: BackendKnowledgeDocument;
         }>("/api/documents/index", form);
 
         const objectUrl = URL.createObjectURL(file);
@@ -155,19 +202,22 @@ export function KnowledgeBaseManagement() {
         objectUrlsRef.current.add(objectUrl);
 
         const uploadDate = getTodayDate();
-        uploaded.push({
-          id: `DOC-${String(Date.now() + index).slice(-6)}`,
-          name: result.filename || file.name,
-          fileType: "PDF",
-          sizeBytes: file.size,
-          category,
-          uploadDate,
-          lastUpdated: uploadDate,
-          status: "Active",
-          uploadedBy: "Admin",
-          description: `Indexed ${result.chunk_count} chunks (${result.stored_count} stored).`,
-          objectUrl,
-        });
+        const mappedDoc = result.document
+          ? { ...mapDocument(result.document), objectUrl }
+          : {
+              id: result.doc_id || `DOC-${String(Date.now() + index).slice(-6)}`,
+              name: result.filename || file.name,
+              fileType: "PDF" as const,
+              sizeBytes: file.size,
+              category,
+              uploadDate,
+              lastUpdated: uploadDate,
+              status: "Active" as const,
+              uploadedBy: "Admin",
+              description: `Indexed ${result.chunk_count} chunks (${result.stored_count} stored).`,
+              objectUrl,
+            };
+        uploaded.push(mappedDoc);
 
         setUploadProgress(
           Math.min(90, Math.round(((index + 1) / filesToUpload.length) * 90)),
@@ -197,10 +247,12 @@ export function KnowledgeBaseManagement() {
     }
   };
 
-  const updateDocumentStatus = (
+  const updateDocumentStatus = async (
     document: KnowledgeDocument,
     status: DocumentStatus,
   ) => {
+    const previous = document.status;
+    setLoadError("");
     setDocuments((current) =>
       current.map((item) =>
         item.id === document.id
@@ -208,39 +260,86 @@ export function KnowledgeBaseManagement() {
           : item,
       ),
     );
-    setAnnouncement(`${document.name} status changed to ${status}.`);
-  };
-
-  const saveDocument = (values: DocumentFormValues) => {
-    if (!documentToEdit) return;
-    setDocuments((current) =>
-      current.map((document) =>
-        document.id === documentToEdit.id
-          ? { ...document, ...values, lastUpdated: getTodayDate() }
-          : document,
-      ),
-    );
-    setAnnouncement(`${values.name} details were updated.`);
-    setDocumentToEdit(null);
-  };
-
-  const confirmDelete = () => {
-    if (!documentToDelete) return;
-    if (documentToDelete.objectUrl) {
-      URL.revokeObjectURL(documentToDelete.objectUrl);
-      objectUrlsRef.current.delete(documentToDelete.objectUrl);
+    try {
+      const res = await api.patch<{ document: BackendKnowledgeDocument }>(
+        `/api/documents/${document.id}`,
+        { status },
+      );
+      const mapped = mapDocument(res.document);
+      setDocuments((current) =>
+        current.map((item) =>
+          item.id === document.id ? { ...mapped, objectUrl: item.objectUrl } : item,
+        ),
+      );
+      setAnnouncement(`${document.name} status changed to ${status}.`);
+    } catch (err) {
+      setDocuments((current) =>
+        current.map((item) =>
+          item.id === document.id ? { ...item, status: previous } : item,
+        ),
+      );
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update document status.",
+      );
     }
-    setDocuments((current) =>
-      current.filter((document) => document.id !== documentToDelete.id),
-    );
-    setAnnouncement(`${documentToDelete.name} was removed from the local library.`);
-    setDocumentToDelete(null);
+  };
+
+  const saveDocument = async (values: DocumentFormValues) => {
+    if (!documentToEdit) return;
+    setLoadError("");
+    try {
+      const res = await api.patch<{ document: BackendKnowledgeDocument }>(
+        `/api/documents/${documentToEdit.id}`,
+        {
+          name: values.name,
+          category: values.category,
+          description: values.description,
+        },
+      );
+      const mapped = mapDocument(res.document);
+      setDocuments((current) =>
+        current.map((document) =>
+          document.id === documentToEdit.id
+            ? { ...mapped, objectUrl: document.objectUrl }
+            : document,
+        ),
+      );
+      setAnnouncement(`${mapped.name} details were updated.`);
+      setDocumentToEdit(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update document.",
+      );
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!documentToDelete) return;
+    const target = documentToDelete;
+    setLoadError("");
+    try {
+      await api.delete(`/api/documents/${target.id}`);
+      if (target.objectUrl) {
+        URL.revokeObjectURL(target.objectUrl);
+        objectUrlsRef.current.delete(target.objectUrl);
+      }
+      setDocuments((current) =>
+        current.filter((document) => document.id !== target.id),
+      );
+      setAnnouncement(`${target.name} was removed from the knowledge base.`);
+      setDocumentToDelete(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not delete document.",
+      );
+      setDocumentToDelete(null);
+    }
   };
 
   const downloadDocument = (document: KnowledgeDocument) => {
     if (!document.objectUrl) {
       setAnnouncement(
-        `Download unavailable: ${document.name} is a sample record without an attached PDF file.`,
+        `Preview/download of the original binary PDF is only available in the session it was uploaded.`,
       );
       return;
     }
@@ -299,10 +398,26 @@ export function KnowledgeBaseManagement() {
         </p>
       )}
 
+      {loadError && (
+        <p
+          className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          role="alert"
+        >
+          {loadError}
+        </p>
+      )}
+      {loading && (
+        <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted">
+          Loading knowledge base documents...
+        </p>
+      )}
+
       <KnowledgeBaseStats documents={documents} />
       <KnowledgeBaseOverview
         activeDocuments={counts.active}
+        businessId={businessId}
         lastUpdated={latestUpdated ? formatDate(latestUpdated) : "No documents"}
+        qdrantEnabled={qdrantEnabled}
       />
 
       {uploadOpen && (
@@ -332,7 +447,7 @@ export function KnowledgeBaseManagement() {
         <div>
           <h2 className="text-lg font-semibold text-primary">Document library</h2>
           <p className="mt-1 text-sm text-muted">
-            Search, organize and review sample hospital knowledge documents.
+            Search, organize and manage indexed hospital knowledge documents.
           </p>
         </div>
         <DocumentFilters

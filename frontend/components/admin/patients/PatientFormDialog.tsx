@@ -16,8 +16,10 @@ const fieldClass =
 
 type PatientFormDialogProps = {
   patient?: Patient;
+  saving?: boolean;
+  error?: string;
   onClose: () => void;
-  onSave: (values: PatientFormValues) => void;
+  onSave: (values: PatientFormValues) => void | Promise<void>;
 };
 
 function blankValues(): PatientFormValues {
@@ -30,7 +32,7 @@ function blankValues(): PatientFormValues {
     phone: "",
     address: "",
     city: "",
-    registrationDate: "2026-11-15",
+    registrationDate: new Date().toISOString().slice(0, 10),
     status: "Active",
     medicalConditions: [],
     allergies: [],
@@ -41,6 +43,8 @@ function blankValues(): PatientFormValues {
 
 export function PatientFormDialog({
   patient,
+  saving = false,
+  error: externalError,
   onClose,
   onSave,
 }: PatientFormDialogProps) {
@@ -240,11 +244,15 @@ export function PatientFormDialog({
             </div>
           </fieldset>
 
-          {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">{error}</p>}
+          {(error || externalError) && (
+            <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+              {error || externalError}
+            </p>
+          )}
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <button className="h-10 rounded-md border border-border px-4 text-sm font-medium text-text transition-colors hover:bg-background" onClick={onClose} type="button">Cancel</button>
-            <button className="h-10 rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90" type="submit">
-              {patient ? "Save changes" : "Add patient"}
+            <button className="h-10 rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90 disabled:cursor-not-allowed disabled:opacity-60" disabled={saving} type="submit">
+              {saving ? "Saving..." : patient ? "Save changes" : "Add patient"}
             </button>
           </div>
         </form>

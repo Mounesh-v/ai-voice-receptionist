@@ -1,21 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, House } from "lucide-react";
+import { api } from "@/lib/api";
 import { AppointmentConversion } from "@/components/admin/ai-receptionist/AppointmentConversion";
-import { AIReceptionistStats } from "@/components/admin/ai-receptionist/AIReceptionistStats";
+import {
+  AIReceptionistStats,
+  type AIStatsSummary,
+} from "@/components/admin/ai-receptionist/AIReceptionistStats";
 import { CallAnalytics } from "@/components/admin/ai-receptionist/CallAnalytics";
 import { CallDetailsPanel } from "@/components/admin/ai-receptionist/CallDetailsPanel";
 import { CallFilters } from "@/components/admin/ai-receptionist/CallFilters";
 import { CallHistoryTable } from "@/components/admin/ai-receptionist/CallHistoryTable";
-import { ReceptionistStatus } from "@/components/admin/ai-receptionist/ReceptionistStatus";
-import { initialCalls } from "@/data/calls";
+import {
+  ReceptionistStatus,
+  type ReceptionistServiceStatus,
+} from "@/components/admin/ai-receptionist/ReceptionistStatus";
 import type {
   CallDateRange,
   CallFiltersState,
+  CallOutcomePoint,
   CallRecord,
   CallSortKey,
+  CallVolumePoint,
   SortOrder,
 } from "@/types/call";
 
@@ -29,17 +37,81 @@ const defaultFilters: CallFiltersState = {
   purpose: "All",
 };
 
+const emptyStats: AIStatsSummary = {
+  totalCalls: 0,
+  successfulCalls: 0,
+  missedCalls: 0,
+  appointmentsBooked: 0,
+  avgDurationSeconds: 0,
+  conversionPercent: 0,
+};
+
+const emptyServiceStatus: ReceptionistServiceStatus = {
+  online: true,
+  voiceConfigured: false,
+  ragConfigured: false,
+  callsHandled: 0,
+  lastActivity: null,
+};
+
+type BackendAIReceptionistResponse = {
+  range: CallDateRange;
+  stats: AIStatsSummary;
+  volume: CallVolumePoint[];
+  outcomes: CallOutcomePoint[];
+  status: ReceptionistServiceStatus;
+  calls: CallRecord[];
+};
+
 export function AIReceptionistManagement() {
   const [range, setRange] = useState<CallDateRange>("7d");
+  const [calls, setCalls] = useState<CallRecord[]>([]);
+  const [stats, setStats] = useState<AIStatsSummary>(emptyStats);
+  const [volume, setVolume] = useState<CallVolumePoint[]>([]);
+  const [outcomes, setOutcomes] = useState<CallOutcomePoint[]>([]);
+  const [serviceStatus, setServiceStatus] =
+    useState<ReceptionistServiceStatus>(emptyServiceStatus);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState<CallFiltersState>(defaultFilters);
   const [sortKey, setSortKey] = useState<CallSortKey>("dateTime");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedCall, setSelectedCall] = useState<CallRecord | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<BackendAIReceptionistResponse>(
+        `/api/admin/ai-receptionist?range=${range}`,
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setStats(res.stats || emptyStats);
+        setVolume(res.volume || []);
+        setOutcomes(res.outcomes || []);
+        setServiceStatus(res.status || emptyServiceStatus);
+        setCalls(res.calls || []);
+        setLoadError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : "Could not load AI receptionist data.",
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
   const filteredCalls = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
-    return initialCalls
+    return calls
       .filter((call) => {
         const matchesSearch =
           !query ||
@@ -63,7 +135,7 @@ export function AIReceptionistManagement() {
         }
         return sortOrder === "asc" ? comparison : -comparison;
       });
-  }, [filters, sortKey, sortOrder]);
+  }, [calls, filters, sortKey, sortOrder]);
 
   const pageCount = Math.max(1, Math.ceil(filteredCalls.length / pageSize));
   const visiblePage = Math.min(currentPage, pageCount);
@@ -109,9 +181,20 @@ export function AIReceptionistManagement() {
             <h1 className="text-2xl font-semibold tracking-tight text-primary">
               AI Receptionist
             </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-600" />
-              Online · Demo
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                serviceStatus.online
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${
+                  serviceStatus.online ? "bg-emerald-600" : "bg-amber-600"
+                }`}
+              />
+              {serviceStatus.online ? "Online · Live" : "Offline"}
             </span>
           </div>
           <p className="mt-1 text-sm text-muted">
@@ -123,7 +206,11 @@ export function AIReceptionistManagement() {
           <select
             aria-label="Analytics date range"
             className="h-10 min-w-36 rounded-md border border-border bg-card px-3 text-sm text-text outline-none focus:border-secondary"
-            onChange={(event) => setRange(event.target.value as CallDateRange)}
+            onChange={(event) => {
+              setLoading(true);
+              setLoadError("");
+              setRange(event.target.value as CallDateRange);
+            }}
             value={range}
           >
             <option value="7d">Last 7 days</option>
@@ -133,13 +220,31 @@ export function AIReceptionistManagement() {
         </label>
       </header>
 
-      <AIReceptionistStats />
+      {loadError && (
+        <p
+          className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          role="alert"
+        >
+          {loadError}
+        </p>
+      )}
+      {loading && (
+        <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted">
+          Loading AI receptionist analytics...
+        </p>
+      )}
+
+      <AIReceptionistStats stats={stats} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(290px,1fr)]">
-        <CallAnalytics range={range} />
+        <CallAnalytics outcomes={outcomes} volume={volume} />
         <div className="space-y-5">
-          <AppointmentConversion range={range} />
-          <ReceptionistStatus />
+          <AppointmentConversion
+            bookings={stats.appointmentsBooked}
+            conversionPercent={stats.conversionPercent}
+            totalCalls={stats.totalCalls}
+          />
+          <ReceptionistStatus status={serviceStatus} />
         </div>
       </div>
 

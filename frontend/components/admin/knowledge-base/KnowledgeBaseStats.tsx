@@ -4,19 +4,10 @@ import {
   Files,
   LoaderCircle,
 } from "lucide-react";
-import { initialDocuments } from "@/data/documents";
 import type { KnowledgeDocument } from "@/types/document";
 
-const initialStatusCounts = initialDocuments.reduce(
-  (counts, document) => {
-    counts[document.status] += 1;
-    return counts;
-  },
-  { Active: 0, Processing: 0, Failed: 0, Draft: 0 },
-);
-
 export function getKnowledgeBaseCounts(documents: KnowledgeDocument[]) {
-  const currentStatusCounts = documents.reduce(
+  const statusCounts = documents.reduce(
     (counts, document) => {
       counts[document.status] += 1;
       return counts;
@@ -25,11 +16,10 @@ export function getKnowledgeBaseCounts(documents: KnowledgeDocument[]) {
   );
 
   return {
-    total: 128 + documents.length - initialDocuments.length,
-    active: 112 + currentStatusCounts.Active - initialStatusCounts.Active,
-    processing:
-      8 + currentStatusCounts.Processing - initialStatusCounts.Processing,
-    failed: 8 + currentStatusCounts.Failed - initialStatusCounts.Failed,
+    total: documents.length,
+    active: statusCounts.Active,
+    processing: statusCounts.Processing,
+    failed: statusCounts.Failed,
   };
 }
 
@@ -43,28 +33,28 @@ export function KnowledgeBaseStats({
     {
       label: "Total Documents",
       value: counts.total.toLocaleString(),
-      note: "Hospital-wide sample total",
+      note: "Stored in knowledge base",
       icon: Files,
       tone: "bg-sky-50 text-sky-700",
     },
     {
       label: "Active Documents",
       value: counts.active.toLocaleString(),
-      note: "Available in this demo library",
+      note: "Available to AI receptionist",
       icon: CircleCheck,
       tone: "bg-emerald-50 text-emerald-700",
     },
     {
       label: "Processing",
       value: counts.processing.toLocaleString(),
-      note: "Sample status only",
+      note: "Currently indexing",
       icon: LoaderCircle,
       tone: "bg-amber-50 text-amber-800",
     },
     {
       label: "Failed",
       value: counts.failed.toLocaleString(),
-      note: "Sample status only",
+      note: "Indexing issues",
       icon: CircleX,
       tone: "bg-rose-50 text-rose-700",
     },

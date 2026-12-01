@@ -10,15 +10,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { reportAnalytics, reportDateRanges } from "@/data/reports";
-import type { ReportDateRange } from "@/types/reports";
+import { reportDateRanges } from "@/data/reports";
+import type { AppointmentTrendPoint, ReportDateRange } from "@/types/reports";
 
 export function AppointmentAnalyticsChart({
   dateRange,
+  data,
 }: {
   dateRange: ReportDateRange;
+  data: AppointmentTrendPoint[];
 }) {
-  const data = reportAnalytics[dateRange].appointments;
   const rangeLabel =
     reportDateRanges.find((range) => range.value === dateRange)?.label ?? "";
 

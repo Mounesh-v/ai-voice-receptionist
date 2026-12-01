@@ -20,21 +20,12 @@ export function AIReceptionistSettings({
 }) {
   return (
     <SettingsSection
-      description="Edit sample voice assistant copy and language for the dashboard demo."
+      description="Configure AI voice assistant display name, greeting, and default language."
       icon={<Bot aria-hidden="true" size={19} />}
       id="ai-receptionist-settings"
       onSave={onSave}
       title="AI Receptionist Settings"
     >
-      <div
-        className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-3"
-        role="note"
-      >
-        <p className="text-xs font-semibold text-amber-900">Demo settings only</p>
-        <p className="mt-1 text-xs leading-5 text-amber-800">
-          These values do not control a live AI receptionist, voice assistant or phone system.
-        </p>
-      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <SettingsField label="Receptionist display name" required>
           <input
@@ -84,8 +75,8 @@ export function AIReceptionistSettings({
       <div className="border-t border-border pt-3">
         <SettingsToggle
           checked={values.enabled}
-          description="Demo-only display state; no live receptionist is enabled or disabled."
-          label="Enable AI receptionist (demo)"
+          description="Control whether the AI receptionist configuration is marked active."
+          label="Enable AI receptionist"
           onChange={(enabled) => onChange({ enabled })}
         />
       </div>

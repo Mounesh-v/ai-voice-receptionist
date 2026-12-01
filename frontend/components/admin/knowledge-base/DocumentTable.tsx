@@ -65,7 +65,7 @@ export function DocumentTable({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-4 md:px-5">
         <div>
           <h2 className="text-base font-semibold text-primary">Document library</h2>
-          <p className="mt-1 text-xs text-muted">Fictional PDF records · demo data only</p>
+          <p className="mt-1 text-xs text-muted">Indexed PDF documents available for AI retrieval</p>
         </div>
         <p aria-live="polite" className="text-xs text-muted">
           {totalDocuments} {totalDocuments === 1 ? "document" : "documents"} found

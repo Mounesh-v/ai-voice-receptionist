@@ -3,9 +3,13 @@ import { Database, RefreshCw, ShieldCheck } from "lucide-react";
 export function KnowledgeBaseOverview({
   activeDocuments,
   lastUpdated,
+  qdrantEnabled = true,
+  businessId,
 }: {
   activeDocuments: number;
   lastUpdated: string;
+  qdrantEnabled?: boolean;
+  businessId?: string;
 }) {
   return (
     <section
@@ -24,9 +28,15 @@ export function KnowledgeBaseOverview({
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+            qdrantEnabled
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
           <RefreshCw aria-hidden="true" size={13} />
-          Demo · Not synchronized
+          {qdrantEnabled ? "Connected · Vector Sync" : "Vector Store Offline"}
         </span>
       </div>
       <div className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
@@ -39,12 +49,9 @@ export function KnowledgeBaseOverview({
         <OverviewItem
           icon={Database}
           label="AI indexing"
-          value="Not connected"
+          value={qdrantEnabled ? `Qdrant (${businessId || "default"})` : "Not configured"}
         />
       </div>
-      <p className="mt-3 text-xs leading-5 text-muted">
-        Demo synchronization status only. No actual AI indexing or synchronization is happening.
-      </p>
     </section>
   );
 }

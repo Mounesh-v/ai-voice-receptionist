@@ -6,38 +6,48 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-const reportStats = [
-  {
-    label: "Total Appointments",
-    value: "1,284",
-    change: "+8.2%",
-    comparison: "vs previous period",
-    icon: CalendarCheck2,
-  },
-  {
-    label: "Total Patients",
-    value: "2,450",
-    change: "+5.4%",
-    comparison: "vs previous period",
-    icon: UsersRound,
-  },
-  {
-    label: "Total Doctors",
-    value: "48",
-    change: "+2.1%",
-    comparison: "vs previous period",
-    icon: Stethoscope,
-  },
-  {
-    label: "AI Calls Handled",
-    value: "1,248",
-    change: "+12.8%",
-    comparison: "vs previous period",
-    icon: PhoneCall,
-  },
-];
+export type ReportStatsSummary = {
+  totalAppointments: number;
+  totalPatients: number;
+  totalDoctors: number;
+  aiCallsHandled: number;
+};
 
-export function ReportStats() {
+export function ReportStats({
+  stats,
+}: {
+  stats: ReportStatsSummary;
+}) {
+  const reportStats = [
+    {
+      label: "Total Appointments",
+      value: stats.totalAppointments.toLocaleString(),
+      change: "Live",
+      comparison: "across all records",
+      icon: CalendarCheck2,
+    },
+    {
+      label: "Total Patients",
+      value: stats.totalPatients.toLocaleString(),
+      change: "Live",
+      comparison: "registered patients",
+      icon: UsersRound,
+    },
+    {
+      label: "Total Doctors",
+      value: stats.totalDoctors.toLocaleString(),
+      change: "Live",
+      comparison: "in directory",
+      icon: Stethoscope,
+    },
+    {
+      label: "AI Calls Handled",
+      value: stats.aiCallsHandled.toLocaleString(),
+      change: "Live",
+      comparison: "recorded conversations",
+      icon: PhoneCall,
+    },
+  ];
   return (
     <section
       aria-label="Reports overview statistics"

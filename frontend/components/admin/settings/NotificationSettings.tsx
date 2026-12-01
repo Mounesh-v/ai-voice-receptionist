@@ -14,7 +14,7 @@ export function NotificationSettings({
 }) {
   return (
     <SettingsSection
-      description="Choose which notification preferences are shown in this local demo."
+      description="Configure notification preferences for hospital administrators."
       icon={<BellRing aria-hidden="true" size={19} />}
       id="notification-settings"
       onSave={onSave}

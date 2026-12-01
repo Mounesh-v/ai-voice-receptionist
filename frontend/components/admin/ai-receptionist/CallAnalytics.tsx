@@ -12,11 +12,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { callAnalytics } from "@/data/calls";
-import type { CallDateRange } from "@/types/call";
+import type { CallOutcomePoint, CallVolumePoint } from "@/types/call";
 
-export function CallAnalytics({ range }: { range: CallDateRange }) {
-  const data = callAnalytics[range];
+export function CallAnalytics({
+  volume,
+  outcomes,
+}: {
+  volume: CallVolumePoint[];
+  outcomes: CallOutcomePoint[];
+}) {
+  const data = { volume, outcomes };
 
   return (
     <section aria-label="Call analytics" className="grid gap-5 lg:grid-cols-2">

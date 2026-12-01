@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BellRing,
@@ -13,6 +13,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { api } from "@/lib/api";
+import { useAuth } from "@/app/components/AuthProvider";
 import { AIReceptionistSettings } from "@/components/admin/settings/AIReceptionistSettings";
 import { AppointmentSettings } from "@/components/admin/settings/AppointmentSettings";
 import { AppearanceSettings } from "@/components/admin/settings/AppearanceSettings";
@@ -50,7 +52,17 @@ type Feedback = {
   message: string;
 };
 
+type BackendSettingsResponse = {
+  general: GeneralSettingsValues;
+  appointments: AppointmentSettingsValues;
+  aiReceptionist: AIReceptionistSettingsValues;
+  notifications: NotificationSettingsValues;
+  appearance: { theme: ThemePreference };
+  profile: ProfileSettingsValues;
+};
+
 export function SettingsManagement() {
+  const { user, refreshUser } = useAuth();
   const [general, setGeneral] = useState<GeneralSettingsValues>(
     initialGeneralSettings,
   );
@@ -60,18 +72,67 @@ export function SettingsManagement() {
     useState<AIReceptionistSettingsValues>(initialAIReceptionistSettings);
   const [notifications, setNotifications] =
     useState<NotificationSettingsValues>(initialNotificationSettings);
-  const [profile, setProfile] = useState<ProfileSettingsValues>(
-    initialProfileSettings,
-  );
+  const [profile, setProfile] = useState<ProfileSettingsValues>(() => ({
+    displayName: user?.name || initialProfileSettings.displayName,
+    email: user?.email || initialProfileSettings.email,
+  }));
   const [theme, setTheme] = useState<ThemePreference>("light");
+  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const { isSidebarCollapsed, setSidebarCollapsed } = useAdminLayoutSettings();
 
-  const save = (section: string) => {
-    setFeedback({
-      type: "success",
-      message: `${section} saved to local demo state only.`,
-    });
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<BackendSettingsResponse>("/api/admin/settings")
+      .then((res) => {
+        if (cancelled) return;
+        if (res.general) setGeneral(res.general);
+        if (res.appointments) setAppointments(res.appointments);
+        if (res.aiReceptionist) setAIReceptionist(res.aiReceptionist);
+        if (res.notifications) setNotifications(res.notifications);
+        if (res.appearance?.theme) setTheme(res.appearance.theme);
+        if (res.profile) {
+          setProfile({
+            displayName: res.profile.displayName || "",
+            email: res.profile.email || "",
+          });
+        }
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof Error ? err.message : "Could not load settings.",
+        });
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveSection = async (
+    sectionLabel: string,
+    payload: Partial<Omit<BackendSettingsResponse, "profile">>,
+  ) => {
+    try {
+      await api.put<BackendSettingsResponse>("/api/admin/settings", payload);
+      setFeedback({
+        type: "success",
+        message: `${sectionLabel} saved.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : `Could not save ${sectionLabel.toLowerCase()}.`,
+      });
+    }
   };
 
   const updateGeneral = (updates: Partial<GeneralSettingsValues>) => {
@@ -109,7 +170,7 @@ export function SettingsManagement() {
       });
       return;
     }
-    save("General settings");
+    void saveSection("General settings", { general });
   };
 
   const saveAI = () => {
@@ -124,10 +185,10 @@ export function SettingsManagement() {
       });
       return;
     }
-    save("AI receptionist demo settings");
+    void saveSection("AI receptionist settings", { aiReceptionist });
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (!profile.displayName.trim() || !profile.email.trim()) {
       setFeedback({
         type: "error",
@@ -142,7 +203,23 @@ export function SettingsManagement() {
       });
       return;
     }
-    save("Account profile");
+    try {
+      await api.put("/api/admin/profile", {
+        displayName: profile.displayName.trim(),
+        email: profile.email.trim(),
+      });
+      await refreshUser();
+      setFeedback({
+        type: "success",
+        message: "Account profile saved.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Could not save account profile.",
+      });
+    }
   };
 
   return (
@@ -190,6 +267,11 @@ export function SettingsManagement() {
         </nav>
 
         <div className="min-w-0 space-y-5">
+          {loading && (
+            <p className="rounded-lg border border-border bg-card px-4 py-4 text-sm text-muted">
+              Loading settings...
+            </p>
+          )}
           <GeneralSettings
             onChange={updateGeneral}
             onSave={saveGeneral}
@@ -200,7 +282,7 @@ export function SettingsManagement() {
               setAppointments((current) => ({ ...current, ...updates }));
               setFeedback(null);
             }}
-            onSave={() => save("Appointment settings")}
+            onSave={() => void saveSection("Appointment settings", { appointments })}
             values={appointments}
           />
           <AIReceptionistSettings
@@ -213,19 +295,19 @@ export function SettingsManagement() {
               setNotifications((current) => ({ ...current, ...updates }));
               setFeedback(null);
             }}
-            onSave={() => save("Notification preferences")}
+            onSave={() => void saveSection("Notification preferences", { notifications })}
             values={notifications}
           />
           <AppearanceSettings
             isSidebarCollapsed={isSidebarCollapsed}
-            onSave={() => save("Appearance settings")}
+            onSave={() => void saveSection("Appearance settings", { appearance: { theme } })}
             onSidebarCollapsedChange={setSidebarCollapsed}
             onThemeChange={setTheme}
             theme={theme}
           />
           <ProfileSettings
             onChange={updateProfile}
-            onSave={saveProfile}
+            onSave={() => void saveProfile()}
             values={profile}
           />
         </div>

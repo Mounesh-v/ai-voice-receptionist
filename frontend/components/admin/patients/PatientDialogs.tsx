@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CalendarDays,
   Mail,
@@ -10,11 +10,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { initialAppointments } from "@/data/appointments";
+import { api } from "@/lib/api";
 import {
-  patientAgeReferenceDate,
-  patientAppointmentCutoff,
-} from "@/data/patients";
+  mapAppointments,
+  mapPatient,
+  type BackendAppointment,
+  type BackendCustomer,
+} from "@/lib/mappers";
 import type { Appointment } from "@/types/appointment";
 import type { Patient } from "@/types/patient";
 
@@ -54,28 +56,55 @@ export function PatientProfileDialog({
   onClose: () => void;
   onEdit: () => void;
 }) {
-  const patientAppointments = initialAppointments
-    .filter((appointment) => appointment.patientId === patient.id)
-    .sort((first, second) =>
-      first.date.localeCompare(second.date) || first.time.localeCompare(second.time),
-    );
-  const previousAppointments = patientAppointments.filter(
-    (item) => `${item.date}T${item.time}` < patientAppointmentCutoff,
+  const [detailPatient, setDetailPatient] = useState<Patient>(patient);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      api.get<BackendCustomer>(`/api/customers/${patient.id}`).catch(() => null),
+      api
+        .get<{ appointments: BackendAppointment[] }>(
+          `/api/customers/${patient.id}/appointments`,
+        )
+        .catch(() => ({ appointments: [] })),
+    ]).then(([customerDoc, historyRes]) => {
+      if (cancelled) return;
+      if (customerDoc) {
+        setDetailPatient(mapPatient(customerDoc));
+      }
+      setAppointments(mapAppointments(historyRes.appointments || []));
+      setLoadingHistory(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [patient]);
+
+  const nowIso = new Date().toISOString().slice(0, 16);
+  const sortedAppointments = [...appointments].sort(
+    (first, second) =>
+      first.date.localeCompare(second.date) ||
+      first.time.localeCompare(second.time),
   );
-  const upcomingAppointments = patientAppointments.filter(
-    (item) => `${item.date}T${item.time}` >= patientAppointmentCutoff,
+  const previousAppointments = sortedAppointments.filter(
+    (item) => `${item.date}T${item.time}` < nowIso,
+  );
+  const upcomingAppointments = sortedAppointments.filter(
+    (item) => `${item.date}T${item.time}` >= nowIso,
   );
 
   return (
     <Modal title="Patient profile" id="patient-profile-title" onClose={onClose}>
       <div className="flex items-start gap-4">
-        <PatientAvatar patient={patient} size="large" />
+        <PatientAvatar patient={detailPatient} size="large" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium uppercase tracking-wide text-secondary">{patient.id}</p>
-          <h3 className="mt-1 text-xl font-semibold text-primary">{patient.name}</h3>
-          <p className="mt-1 text-sm text-muted">{patient.gender} · {getAge(patient.dateOfBirth)} years old · {patient.bloodGroup}</p>
-          <span className={`mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${patient.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-            {patient.status}
+          <p className="text-xs font-medium uppercase tracking-wide text-secondary">{detailPatient.id}</p>
+          <h3 className="mt-1 text-xl font-semibold text-primary">{detailPatient.name}</h3>
+          <p className="mt-1 text-sm text-muted">{detailPatient.gender} · {getAge(detailPatient.dateOfBirth)} years old · {detailPatient.bloodGroup}</p>
+          <span className={`mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${detailPatient.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+            {detailPatient.status}
           </span>
         </div>
       </div>
@@ -83,13 +112,13 @@ export function PatientProfileDialog({
       <section aria-labelledby="personal-info-heading" className="mt-5 border-t border-border pt-5">
         <h3 className="text-sm font-semibold text-primary" id="personal-info-heading">Personal information</h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <ContactItem icon={Mail} label="Email" value={patient.email} />
-          <ContactItem icon={Phone} label="Phone" value={patient.phone} />
-          <ContactItem icon={MapPin} label="Address" value={patient.address} />
-          <Detail label="City" value={patient.city} />
-          <ContactItem icon={CalendarDays} label="Date of birth" value={formatDate(patient.dateOfBirth)} />
-          <Detail label="Registration date" value={formatDate(patient.registrationDate)} />
-          <Detail label="Gender and blood group" value={`${patient.gender} · ${patient.bloodGroup}`} />
+          <ContactItem icon={Mail} label="Email" value={detailPatient.email} />
+          <ContactItem icon={Phone} label="Phone" value={detailPatient.phone || "Not provided"} />
+          <ContactItem icon={MapPin} label="Address" value={detailPatient.address || "Not provided"} />
+          <Detail label="City" value={detailPatient.city || "Not provided"} />
+          <ContactItem icon={CalendarDays} label="Date of birth" value={formatDate(detailPatient.dateOfBirth)} />
+          <Detail label="Registration date" value={formatDate(detailPatient.registrationDate)} />
+          <Detail label="Gender and blood group" value={`${detailPatient.gender} · ${detailPatient.bloodGroup}`} />
         </div>
       </section>
 
@@ -99,25 +128,31 @@ export function PatientProfileDialog({
           Medical information
         </h3>
         <dl className="mt-3 grid gap-4 sm:grid-cols-3">
-          <Detail label="Conditions" value={joinOrNone(patient.medicalConditions)} />
-          <Detail label="Allergies" value={joinOrNone(patient.allergies)} />
-          <Detail label="Medications" value={joinOrNone(patient.medications)} />
+          <Detail label="Conditions" value={joinOrNone(detailPatient.medicalConditions)} />
+          <Detail label="Allergies" value={joinOrNone(detailPatient.allergies)} />
+          <Detail label="Medications" value={joinOrNone(detailPatient.medications)} />
         </dl>
       </section>
 
       <section aria-labelledby="emergency-info-heading" className="mt-5 border-t border-border pt-5">
         <h3 className="text-sm font-semibold text-primary" id="emergency-info-heading">Emergency contact</h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Detail label="Name" value={patient.emergencyContact.name} />
-          <Detail label="Relationship" value={patient.emergencyContact.relationship} />
-          <ContactItem icon={Phone} label="Phone" value={patient.emergencyContact.phone} />
+          <Detail label="Name" value={detailPatient.emergencyContact.name || "Not provided"} />
+          <Detail label="Relationship" value={detailPatient.emergencyContact.relationship || "Not provided"} />
+          <ContactItem icon={Phone} label="Phone" value={detailPatient.emergencyContact.phone || "Not provided"} />
         </div>
       </section>
 
       <section aria-labelledby="appointment-history-heading" className="mt-5 border-t border-border pt-5">
         <h3 className="text-sm font-semibold text-primary" id="appointment-history-heading">Appointment history</h3>
-        <AppointmentHistory title="Previous appointments" appointments={previousAppointments} />
-        <AppointmentHistory title="Upcoming appointments" appointments={upcomingAppointments} />
+        {loadingHistory ? (
+          <p className="mt-3 text-xs text-muted">Loading appointment history...</p>
+        ) : (
+          <>
+            <AppointmentHistory title="Previous appointments" appointments={previousAppointments} />
+            <AppointmentHistory title="Upcoming appointments" appointments={upcomingAppointments} />
+          </>
+        )}
       </section>
 
       <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
@@ -143,7 +178,7 @@ export function RemovePatientDialog({
         <Trash2 aria-hidden="true" size={20} />
       </span>
       <p className="mt-4 text-sm leading-6 text-text">
-        Are you sure you want to delete <strong>{patient.name}</strong> ({patient.id})? This action removes the record from this demo directory.
+        Are you sure you want to delete <strong>{patient.name}</strong> ({patient.id})? This permanently removes the patient record from the directory.
       </p>
       <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
         <button className="h-9 rounded-md border border-border px-4 text-sm font-medium text-text transition-colors hover:bg-background" onClick={onClose} type="button">Keep record</button>
@@ -270,17 +305,20 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 
 function getAge(dateOfBirth: string) {
+  if (!dateOfBirth) return 30;
   const [year, month, day] = dateOfBirth.split("-").map(Number);
-  const [todayYear, todayMonth, todayDay] = patientAgeReferenceDate
-    .split("-")
-    .map(Number);
-  let age = todayYear - year;
-  if (todayMonth < month || (todayMonth === month && todayDay < day)) age -= 1;
-  return age;
+  if (!year) return 30;
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const m = now.getMonth() + 1;
+  if (m < (month || 1) || (m === (month || 1) && now.getDate() < (day || 1))) age -= 1;
+  return Math.max(0, age);
 }
 
 function formatDate(date: string) {
+  if (!date) return "—";
   const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -290,8 +328,10 @@ function formatDate(date: string) {
 }
 
 function formatTime(time: string) {
+  if (!time) return "—";
   const [hourText, minute] = time.split(":");
   const hour = Number(hourText);
+  if (Number.isNaN(hour)) return time;
   return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
 }
 

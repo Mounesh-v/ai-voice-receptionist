@@ -41,7 +41,7 @@ export function CallHistoryTable({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-4 md:px-5">
         <div>
           <h2 className="text-base font-semibold text-primary">Call history</h2>
-          <p className="mt-1 text-xs text-muted">Fictional sample records · demo data only</p>
+          <p className="mt-1 text-xs text-muted">Recorded AI receptionist conversations</p>
         </div>
         <p aria-live="polite" className="text-xs text-muted">
           {totalCalls} {totalCalls === 1 ? "call" : "calls"} found

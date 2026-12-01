@@ -6,12 +6,15 @@ import {
   Stethoscope,
   UsersRound,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import {
   mapAppointments,
   mapDoctors,
   mapPatients,
+  type BackendAppointment,
+  type BackendCustomer,
+  type BackendDoctor,
 } from "@/lib/mappers";
 import type { AppointmentRange } from "@/data/dashboard";
 import { AppointmentChart } from "@/components/admin/dashboard/AppointmentChart";
@@ -32,18 +35,9 @@ const statisticIcons = {
   pending: Clock3,
 } as const;
 
-type BackendAppointment = {
-  appointment_id: string;
-  user_id: string;
-  customer_name?: string;
-  doctor_id: string;
-  doctor_name?: string;
-  department?: string | null;
-  service: string;
-  reason?: string | null;
-  appointment_start: string;
-  status: string;
-};
+function toLocalDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export function AdminDashboard() {
   const [range, setRange] = useState<AppointmentRange>("7d");
@@ -53,37 +47,42 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [apptRes, doctorRes, patientRes] = await Promise.all([
-        api.get<{ appointments: BackendAppointment[] }>("/api/appointments"),
-        api.get<{ doctors: unknown[] }>("/api/doctors?include_unavailable=true").catch(
-          () => api.get<{ doctors: unknown[] }>("/api/doctors"),
-        ),
-        api.get<{ customers: unknown[] }>("/api/customers"),
-      ]);
-      setAppointments(mapAppointments(apptRes.appointments || []));
-      setDoctors(mapDoctors((doctorRes.doctors || []) as never));
-      setPatients(mapPatients((patientRes.customers || []) as never));
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not load dashboard data.",
-      );
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      api.get<{ appointments: BackendAppointment[] }>("/api/appointments"),
+      api.get<{ doctors: BackendDoctor[] }>("/api/doctors?include_unavailable=true"),
+      api.get<{ customers: BackendCustomer[] }>("/api/customers"),
+    ])
+      .then(([apptRes, doctorRes, patientRes]) => {
+        if (cancelled) return;
+        const mappedDoctors = mapDoctors(doctorRes.doctors || []);
+        const doctorsById = Object.fromEntries(mappedDoctors.map((d) => [d.id, d]));
+        setDoctors(mappedDoctors);
+        setAppointments(mapAppointments(apptRes.appointments || [], doctorsById));
+        setPatients(mapPatients(patientRes.customers || []));
+        setError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error ? err.message : "Could not load dashboard data.",
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateKey(new Date());
   const todaysCount = appointments.filter((a) => a.date === today).length;
   const pendingCount = appointments.filter(
     (a) => a.status === "Pending" || a.status === "Confirmed",
+  ).length;
+  const availableDoctorsCount = doctors.filter(
+    (d) => d.availability === "Available",
   ).length;
 
   const statistics = useMemo(
@@ -100,7 +99,7 @@ export function AdminDashboard() {
         key: "doctors",
         label: "Total Doctors",
         value: doctors.length.toLocaleString(),
-        comparison: `${doctors.filter((d) => d.availability === "Available").length} available`,
+        comparison: `${availableDoctorsCount} available`,
         comparisonDetail: "today",
         tone: "positive" as const,
       },
@@ -121,7 +120,7 @@ export function AdminDashboard() {
         tone: "warning" as const,
       },
     ],
-    [patients.length, doctors.length, appointments.length, todaysCount, pendingCount],
+    [patients.length, doctors.length, availableDoctorsCount, appointments.length, todaysCount, pendingCount],
   );
 
   const recentForTable = useMemo(() => {
@@ -214,7 +213,7 @@ export function AdminDashboard() {
     for (let back = days - 1; back >= 0; back -= step) {
       const day = new Date(now);
       day.setDate(now.getDate() - back);
-      const key = day.toISOString().slice(0, 10);
+      const key = toLocalDateKey(day);
       const label = day.toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",

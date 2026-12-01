@@ -18,7 +18,7 @@ export function AppointmentSettings({
 }) {
   return (
     <SettingsSection
-      description="Set default scheduling rules for appointments in this demo workspace."
+      description="Set default scheduling rules for hospital appointments."
       icon={<CalendarClock aria-hidden="true" size={19} />}
       id="appointment-settings"
       onSave={onSave}

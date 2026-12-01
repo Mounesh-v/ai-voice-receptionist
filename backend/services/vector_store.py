@@ -40,6 +40,12 @@ def initialize_payload_indexes() -> None:
         field_schema=models.PayloadSchemaType.KEYWORD,
         wait=True,
     )
+    client.create_payload_index(
+        collection_name=COLLECTION_NAME,
+        field_name="doc_id",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+        wait=True,
+    )
 
 
 def initialize_collection() -> None:
@@ -186,3 +192,28 @@ def search_chunks(
         }
         for point in result.points
     ]
+
+
+def delete_document_chunks(doc_id: str) -> bool:
+    """Delete all Qdrant points associated with a knowledge document ID."""
+    if client is None or not doc_id:
+        return False
+
+    try:
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=models.FilterSelector(
+                filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="doc_id",
+                            match=models.MatchValue(value=doc_id),
+                        )
+                    ]
+                )
+            ),
+            wait=True,
+        )
+        return True
+    except Exception:
+        return False

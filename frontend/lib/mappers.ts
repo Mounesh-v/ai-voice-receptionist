@@ -1,6 +1,7 @@
 import type { Appointment, AppointmentStatus } from "@/types/appointment";
 import type { Doctor, DoctorAvailability, DoctorSchedule } from "@/types/doctor";
-import type { Patient } from "@/types/patient";
+import type { DocumentCategory, DocumentStatus, KnowledgeDocument } from "@/types/document";
+import type { BloodGroup, Patient, PatientGender, PatientStatus } from "@/types/patient";
 
 const DEFAULT_SCHEDULE: DoctorSchedule = {
   Monday: { enabled: true, start: "09:00", end: "17:00" },
@@ -12,13 +13,13 @@ const DEFAULT_SCHEDULE: DoctorSchedule = {
   Sunday: { enabled: false, start: "09:00", end: "13:00" },
 };
 
-type BackendAppointment = {
+export type BackendAppointment = {
   appointment_id: string;
   user_id: string;
   customer_name?: string;
   customer_email?: string;
   doctor_id: string;
-  doctor_name?: string;
+  doctor_name?: string | null;
   department?: string | null;
   service: string;
   reason?: string | null;
@@ -27,7 +28,7 @@ type BackendAppointment = {
   status: string;
 };
 
-type BackendDoctor = {
+export type BackendDoctor = {
   doctor_id: string;
   name: string;
   email?: string | null;
@@ -46,14 +47,42 @@ type BackendDoctor = {
   schedule?: Partial<DoctorSchedule>;
 };
 
-type BackendCustomer = {
+export type BackendCustomer = {
   user_id: string;
   name: string;
   email: string;
   phone?: string | null;
   address?: string | null;
+  city?: string | null;
+  gender?: string | null;
   date_of_birth?: string | null;
-  emergency_contact?: string | null;
+  blood_group?: string | null;
+  status?: string | null;
+  medical_conditions?: string[] | null;
+  allergies?: string[] | null;
+  medications?: string[] | null;
+  registration_date?: string | null;
+  created_at?: string | null;
+  emergency_contact?:
+    | string
+    | { name?: string; relationship?: string; phone?: string }
+    | null;
+};
+
+export type BackendKnowledgeDocument = {
+  doc_id: string;
+  filename: string;
+  business_id?: string;
+  category?: string;
+  description?: string;
+  size_bytes?: number;
+  page_count?: number;
+  chunk_count?: number;
+  stored_count?: number;
+  status?: string;
+  uploaded_by?: string;
+  upload_date?: string;
+  last_updated?: string;
 };
 
 export function mapStatus(status: string): AppointmentStatus {
@@ -84,21 +113,31 @@ export function statusToBackend(status: AppointmentStatus): string {
   }
 }
 
-export function mapAppointment(doc: BackendAppointment): Appointment {
+export function mapAppointment(
+  doc: BackendAppointment,
+  doctorsById?: Record<string, Doctor>,
+): Appointment {
   const start = new Date(doc.appointment_start);
-  const date = Number.isNaN(start.getTime())
-    ? ""
-    : start.toISOString().slice(0, 10);
-  const time = Number.isNaN(start.getTime())
-    ? ""
-    : start.toTimeString().slice(0, 5);
+  const valid = !Number.isNaN(start.getTime());
+  const date = valid
+    ? `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`
+    : "";
+  const time = valid
+    ? `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`
+    : "";
+
+  const matchedDoctor = doctorsById?.[doc.doctor_id];
 
   return {
     id: doc.appointment_id,
     patientName: doc.customer_name || "",
     patientId: doc.user_id || "",
-    doctorName: doc.doctor_name || doc.doctor_id,
-    department: doc.department || "",
+    doctorName: doc.doctor_name || matchedDoctor?.name || doc.doctor_id,
+    department:
+      doc.department ||
+      matchedDoctor?.department ||
+      matchedDoctor?.specialization ||
+      "General",
     date,
     time,
     appointmentType: (doc.service as Appointment["appointmentType"]) || "Consultation",
@@ -121,7 +160,7 @@ export function mapDoctor(doc: BackendDoctor): Doctor {
     name: doc.name,
     email: doc.email || "",
     phone: doc.phone || "",
-    department: doc.department || "General",
+    department: doc.department || doc.specialization || "General",
     specialization: doc.specialization,
     qualification: doc.qualification || "",
     experienceYears: doc.experience ?? 0,
@@ -153,30 +192,82 @@ export function calculatePatientAge(dateOfBirth?: string | null): number {
 }
 
 export function mapPatient(doc: BackendCustomer): Patient {
-  const registrationDate = (doc as { created_at?: string }).created_at
-    ? String((doc as { created_at?: string }).created_at).slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
+  const registrationDate = doc.registration_date
+    ? String(doc.registration_date).slice(0, 10)
+    : doc.created_at
+      ? String(doc.created_at).slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+  const gender: PatientGender =
+    doc.gender === "Male" || doc.gender === "Non-binary" ? doc.gender : "Female";
+  const status: PatientStatus = doc.status === "Inactive" ? "Inactive" : "Active";
+  const validBloodGroups: BloodGroup[] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+  const bloodGroup: BloodGroup = validBloodGroups.includes(doc.blood_group as BloodGroup)
+    ? (doc.blood_group as BloodGroup)
+    : "O+";
+
+  const emergencyContact =
+    doc.emergency_contact && typeof doc.emergency_contact === "object"
+      ? {
+          name: doc.emergency_contact.name || "",
+          relationship: doc.emergency_contact.relationship || "",
+          phone: doc.emergency_contact.phone || "",
+        }
+      : {
+          name: "",
+          relationship: "",
+          phone: typeof doc.emergency_contact === "string" ? doc.emergency_contact : "",
+        };
 
   return {
     id: doc.user_id,
     name: doc.name,
-    gender: "Female",
+    gender,
     dateOfBirth: doc.date_of_birth || "1990-01-01",
-    bloodGroup: "O+",
+    bloodGroup,
     email: doc.email,
     phone: doc.phone || "",
     address: doc.address || "",
-    city: "",
+    city: doc.city || "",
     registrationDate,
-    status: "Active",
-    medicalConditions: [],
-    allergies: [],
-    medications: [],
-    emergencyContact: {
-      name: "",
-      relationship: "",
-      phone: doc.emergency_contact || "",
-    },
+    status,
+    medicalConditions: Array.isArray(doc.medical_conditions) ? doc.medical_conditions : [],
+    allergies: Array.isArray(doc.allergies) ? doc.allergies : [],
+    medications: Array.isArray(doc.medications) ? doc.medications : [],
+    emergencyContact,
+  };
+}
+
+export function mapDocument(doc: BackendKnowledgeDocument): KnowledgeDocument {
+  const validCategories: DocumentCategory[] = [
+    "Hospital Information",
+    "Doctor Information",
+    "Departments",
+    "Appointment Policies",
+    "Medical Services",
+    "FAQs",
+    "Emergency Information",
+    "General Documents",
+  ];
+  const validStatuses: DocumentStatus[] = ["Active", "Processing", "Failed", "Draft"];
+  const today = new Date().toISOString().slice(0, 10);
+
+  return {
+    id: doc.doc_id,
+    name: doc.filename,
+    fileType: "PDF",
+    sizeBytes: doc.size_bytes ?? 0,
+    category: validCategories.includes(doc.category as DocumentCategory)
+      ? (doc.category as DocumentCategory)
+      : "General Documents",
+    uploadDate: doc.upload_date || today,
+    lastUpdated: doc.last_updated || doc.upload_date || today,
+    status: validStatuses.includes(doc.status as DocumentStatus)
+      ? (doc.status as DocumentStatus)
+      : "Active",
+    uploadedBy: doc.uploaded_by || "Admin",
+    description: doc.description || "",
+    objectUrl: null,
   };
 }
 
@@ -184,12 +275,19 @@ export function mapDoctors(doctors: BackendDoctor[]): Doctor[] {
   return doctors.map(mapDoctor);
 }
 
-export function mapAppointments(appointments: BackendAppointment[]): Appointment[] {
-  return appointments.map(mapAppointment);
+export function mapAppointments(
+  appointments: BackendAppointment[],
+  doctorsById?: Record<string, Doctor>,
+): Appointment[] {
+  return appointments.map((doc) => mapAppointment(doc, doctorsById));
 }
 
 export function mapPatients(customers: BackendCustomer[]): Patient[] {
   return customers.map(mapPatient);
+}
+
+export function mapDocuments(documents: BackendKnowledgeDocument[]): KnowledgeDocument[] {
+  return documents.map(mapDocument);
 }
 
 export function getInitials(name: string): string {

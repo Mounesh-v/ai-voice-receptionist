@@ -1,17 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, FileText, X } from "lucide-react";
-import {
-  doctorPerformance,
-  reportAnalytics,
-  reportDateRanges,
-} from "@/data/reports";
+import { api } from "@/lib/api";
+import { reportDateRanges } from "@/data/reports";
 import type {
+  AITrendPoint,
+  AppointmentTrendPoint,
+  DepartmentMetric,
+  DoctorPerformance,
+  PatientTrendPoint,
   ReportDateRange,
   ReportFormat,
   ReportType,
 } from "@/types/reports";
+
+export type ReportExportPayload = {
+  appointments: AppointmentTrendPoint[];
+  patientTrends: PatientTrendPoint[];
+  departments: DepartmentMetric[];
+  doctorPerformance: DoctorPerformance[];
+  aiCalls: AITrendPoint[];
+};
 
 const reportOptions: { value: ReportType; label: string }[] = [
   { value: "appointments", label: "Appointment Report" },
@@ -28,21 +38,58 @@ type ExportDataset = {
 
 export function ReportExportDialog({
   initialRange,
+  initialData,
   onClose,
 }: {
   initialRange: ReportDateRange;
+  initialData: ReportExportPayload;
   onClose: () => void;
 }) {
   const [reportType, setReportType] = useState<ReportType>("appointments");
   const [dateRange, setDateRange] = useState(initialRange);
+  const [remoteData, setRemoteData] = useState<ReportExportPayload | null>(null);
   const [format, setFormat] = useState<ReportFormat>("csv");
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    if (dateRange === initialRange) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{
+        appointments: AppointmentTrendPoint[];
+        patientTrends: PatientTrendPoint[];
+        departments: DepartmentMetric[];
+        doctorPerformance: DoctorPerformance[];
+        aiAnalytics: { aiCalls: AITrendPoint[] };
+      }>(`/api/admin/reports?range=${dateRange}`)
+      .then((res) => {
+        if (cancelled) return;
+        setRemoteData({
+          appointments: res.appointments || [],
+          patientTrends: res.patientTrends || [],
+          departments: res.departments || [],
+          doctorPerformance: res.doctorPerformance || [],
+          aiCalls: res.aiAnalytics?.aiCalls || [],
+        });
+      })
+      .catch(() => {
+        // Keep fallback data if request fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dateRange, initialRange]);
+
+  const exportData = dateRange === initialRange ? initialData : (remoteData ?? initialData);
+
   const rangeLabel =
     reportDateRanges.find((range) => range.value === dateRange)?.label ?? "";
   const dataset = useMemo(
-    () => getExportDataset(reportType, dateRange, rangeLabel),
-    [dateRange, rangeLabel, reportType],
+    () => getExportDataset(reportType, exportData, rangeLabel),
+    [exportData, rangeLabel, reportType],
   );
   const preview = useMemo(
     () =>
@@ -119,7 +166,7 @@ export function ReportExportDialog({
               Export report
             </h2>
             <p className="mt-1 text-xs text-muted">
-              Choose a report and period. CSV files are generated from local demo data.
+              Choose a report and period. CSV files are generated from live hospital records.
             </p>
           </div>
           <button
@@ -248,11 +295,9 @@ export function ReportExportDialog({
 
 function getExportDataset(
   reportType: ReportType,
-  dateRange: ReportDateRange,
+  period: ReportExportPayload,
   rangeLabel: string,
 ): ExportDataset {
-  const period = reportAnalytics[dateRange];
-
   switch (reportType) {
     case "appointments":
       return {
@@ -286,7 +331,7 @@ function getExportDataset(
           "Cancelled",
           "Completion rate",
         ],
-        rows: doctorPerformance.map((doctor) => [
+        rows: period.doctorPerformance.map((doctor) => [
           rangeLabel,
           doctor.id,
           doctor.name,

@@ -6,7 +6,6 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { patientAgeReferenceDate } from "@/data/patients";
 import { PatientAvatar } from "@/components/admin/patients/PatientDialogs";
 import type { Patient } from "@/types/patient";
 
@@ -31,20 +30,20 @@ type PatientTableProps = {
 };
 
 function getAge(dateOfBirth: string) {
+  if (!dateOfBirth) return 30;
   const [year, month, day] = dateOfBirth.split("-").map(Number);
-  const [todayYear, todayMonth, todayDay] = patientAgeReferenceDate
-    .split("-")
-    .map(Number);
-  let age = todayYear - year;
-  if (
-    todayMonth < month ||
-    (todayMonth === month && todayDay < day)
-  ) age -= 1;
-  return age;
+  if (!year) return 30;
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const m = now.getMonth() + 1;
+  if (m < (month || 1) || (m === (month || 1) && now.getDate() < (day || 1))) age -= 1;
+  return Math.max(0, age);
 }
 
 function formatDate(date: string) {
+  if (!date) return "—";
   const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",

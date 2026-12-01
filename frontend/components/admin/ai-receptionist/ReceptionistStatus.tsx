@@ -1,13 +1,54 @@
 import { Activity, Clock3, Headset, PhoneCall } from "lucide-react";
 
-const statusDetails = [
-  { label: "Voice assistant", value: "Demo mode", icon: Headset },
-  { label: "Calls handled", value: "1,248", icon: PhoneCall },
-  { label: "Last activity", value: "Nov 15, 2026 · 2:36 PM", icon: Activity },
-  { label: "Working hours", value: "8:00 AM – 8:00 PM", icon: Clock3 },
-];
+export type ReceptionistServiceStatus = {
+  online: boolean;
+  voiceConfigured: boolean;
+  ragConfigured: boolean;
+  callsHandled: number;
+  lastActivity: string | null;
+};
 
-export function ReceptionistStatus() {
+function formatLastActivity(value: string | null) {
+  if (!value) return "No sessions yet";
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(dt);
+}
+
+export function ReceptionistStatus({
+  status,
+}: {
+  status: ReceptionistServiceStatus;
+}) {
+  const statusDetails = [
+    {
+      label: "Voice assistant",
+      value: status.voiceConfigured ? "Sarvam STT/TTS + Groq" : "Text / LLM only",
+      icon: Headset,
+    },
+    {
+      label: "Calls handled",
+      value: status.callsHandled.toLocaleString(),
+      icon: PhoneCall,
+    },
+    {
+      label: "Last activity",
+      value: formatLastActivity(status.lastActivity),
+      icon: Activity,
+    },
+    {
+      label: "Knowledge base RAG",
+      value: status.ragConfigured ? "Connected (Qdrant)" : "Not configured",
+      icon: Clock3,
+    },
+  ];
+
   return (
     <section
       aria-label="AI receptionist operational status"
@@ -16,15 +57,28 @@ export function ReceptionistStatus() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-text">Receptionist status</h2>
-          <p className="mt-1 text-xs text-muted">Sample operational information</p>
+          <p className="mt-1 text-xs text-muted">Live backend service status</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-600" />
-          Online · Demo
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+            status.online
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full ${
+              status.online ? "bg-emerald-600" : "bg-amber-600"
+            }`}
+          />
+          {status.online ? "Online" : "Offline"}
         </span>
       </div>
       <div className="mt-4 rounded-md border border-sky-100 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-900">
-        Demo status only. No live voice assistant or phone system is connected.
+        {status.voiceConfigured
+          ? "Live WebSocket voice & chat receptionist is configured and recording conversations."
+          : "AI receptionist service status synced from backend configuration."}
       </div>
       <dl className="mt-4 divide-y divide-border">
         {statusDetails.map((detail) => {

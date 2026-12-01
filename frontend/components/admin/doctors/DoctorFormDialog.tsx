@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ImagePlus, X } from "lucide-react";
 import {
   doctorDepartments,
-  initialDoctors,
   weekdays,
 } from "@/data/doctors";
 import type {
@@ -26,6 +25,16 @@ type DoctorFormDialogProps = {
   ) => string | undefined | Promise<string | undefined>;
 };
 
+const defaultSchedule: DoctorSchedule = {
+  Monday: { enabled: true, start: "09:00", end: "17:00" },
+  Tuesday: { enabled: true, start: "09:00", end: "17:00" },
+  Wednesday: { enabled: true, start: "09:00", end: "17:00" },
+  Thursday: { enabled: true, start: "09:00", end: "17:00" },
+  Friday: { enabled: true, start: "09:00", end: "17:00" },
+  Saturday: { enabled: false, start: "09:00", end: "13:00" },
+  Sunday: { enabled: false, start: "09:00", end: "13:00" },
+};
+
 const blankDoctor: DoctorFormValues = {
   id: "",
   name: "",
@@ -40,7 +49,7 @@ const blankDoctor: DoctorFormValues = {
   location: "",
   languages: [],
   bio: "",
-  schedule: initialDoctors[0].schedule,
+  schedule: defaultSchedule,
 };
 
 export function DoctorFormDialog({
@@ -218,6 +227,7 @@ export function DoctorFormDialog({
               value={values.name}
             />
             <Field
+              disabled={Boolean(doctor)}
               label="Doctor ID"
               onChange={(value) => update("id", value)}
               required
@@ -436,6 +446,7 @@ function Field({
   label,
   onChange,
   required = false,
+  disabled = false,
   type = "text",
   value,
   min,
@@ -443,6 +454,7 @@ function Field({
   label: string;
   onChange: (value: string) => void;
   required?: boolean;
+  disabled?: boolean;
   type?: "text" | "email" | "tel" | "number" | "time";
   value: string;
   min?: string;
@@ -453,7 +465,8 @@ function Field({
         {label}
       </span>
       <input
-        className={fieldClass}
+        className={`${fieldClass} ${disabled ? "cursor-not-allowed bg-background opacity-75" : ""}`}
+        disabled={disabled}
         min={min}
         onChange={(event) => onChange(event.target.value)}
         required={required}

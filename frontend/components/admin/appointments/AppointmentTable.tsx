@@ -32,7 +32,9 @@ const statusClassNames: Record<AppointmentStatus, string> = {
 };
 
 function formatDate(date: string) {
+  if (!date) return "—";
   const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -42,8 +44,10 @@ function formatDate(date: string) {
 }
 
 function formatTime(time: string) {
+  if (!time) return "—";
   const [hourText, minute] = time.split(":");
   const hour = Number(hourText);
+  if (Number.isNaN(hour)) return time;
   const suffix = hour >= 12 ? "PM" : "AM";
   return `${hour % 12 || 12}:${minute} ${suffix}`;
 }

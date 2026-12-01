@@ -21,60 +21,85 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { reportAnalytics, reportDateRanges } from "@/data/reports";
-import type { ReportDateRange } from "@/types/reports";
+import { reportDateRanges } from "@/data/reports";
+import type {
+  AITrendPoint,
+  DistributionPoint,
+  ReportDateRange,
+} from "@/types/reports";
 
-const aiStats = [
-  {
-    label: "Calls handled",
-    value: "1,248",
-    icon: PhoneCall,
-    color: "text-primary",
-    background: "bg-slate-100",
-  },
-  {
-    label: "Successful calls",
-    value: "1,082",
-    icon: CheckCircle2,
-    color: "text-emerald-700",
-    background: "bg-emerald-50",
-  },
-  {
-    label: "Missed calls",
-    value: "42",
-    icon: PhoneMissed,
-    color: "text-rose-700",
-    background: "bg-rose-50",
-  },
-  {
-    label: "Appointments booked",
-    value: "386",
-    icon: CalendarCheck2,
-    color: "text-secondary",
-    background: "bg-teal-50",
-  },
-  {
-    label: "Call conversion",
-    value: "30.9%",
-    icon: Percent,
-    color: "text-indigo-700",
-    background: "bg-indigo-50",
-  },
-  {
-    label: "Average duration",
-    value: "3m 42s",
-    icon: Clock3,
-    color: "text-amber-700",
-    background: "bg-amber-50",
-  },
-];
+export type AIReportSummary = {
+  callsHandled: number;
+  successfulCalls: number;
+  missedCalls: number;
+  appointmentsBooked: number;
+  conversionPercent: number;
+  avgDurationSeconds: number;
+};
+
+function formatDuration(seconds: number) {
+  if (!seconds) return "0m 00s";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  return `${mins}m ${String(secs).padStart(2, "0")}s`;
+}
 
 export function AIReceptionistAnalytics({
   dateRange,
+  summary,
+  aiCalls,
+  aiOutcomes,
 }: {
   dateRange: ReportDateRange;
+  summary: AIReportSummary;
+  aiCalls: AITrendPoint[];
+  aiOutcomes: DistributionPoint[];
 }) {
-  const data = reportAnalytics[dateRange];
+  const aiStats = [
+    {
+      label: "Calls handled",
+      value: summary.callsHandled.toLocaleString(),
+      icon: PhoneCall,
+      color: "text-primary",
+      background: "bg-slate-100",
+    },
+    {
+      label: "Successful calls",
+      value: summary.successfulCalls.toLocaleString(),
+      icon: CheckCircle2,
+      color: "text-emerald-700",
+      background: "bg-emerald-50",
+    },
+    {
+      label: "Missed calls",
+      value: summary.missedCalls.toLocaleString(),
+      icon: PhoneMissed,
+      color: "text-rose-700",
+      background: "bg-rose-50",
+    },
+    {
+      label: "Appointments booked",
+      value: summary.appointmentsBooked.toLocaleString(),
+      icon: CalendarCheck2,
+      color: "text-secondary",
+      background: "bg-teal-50",
+    },
+    {
+      label: "Call conversion",
+      value: `${summary.conversionPercent.toFixed(1)}%`,
+      icon: Percent,
+      color: "text-indigo-700",
+      background: "bg-indigo-50",
+    },
+    {
+      label: "Average duration",
+      value: formatDuration(summary.avgDurationSeconds),
+      icon: Clock3,
+      color: "text-amber-700",
+      background: "bg-amber-50",
+    },
+  ];
+  const data = { aiCalls, aiOutcomes };
   const rangeLabel =
     reportDateRanges.find((range) => range.value === dateRange)?.label ?? "";
 
@@ -85,7 +110,7 @@ export function AIReceptionistAnalytics({
           AI receptionist analytics
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Review call volume, outcomes and appointment conversion · demo data only.
+          Review call volume, outcomes and appointment conversion.
         </p>
       </div>
 

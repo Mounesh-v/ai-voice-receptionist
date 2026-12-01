@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -12,11 +12,8 @@ import {
   UserX,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { mapPatients } from "@/lib/mappers";
-import {
-  patientAgeReferenceDate,
-  patientBloodGroups,
-} from "@/data/patients";
+import { mapPatient, mapPatients, type BackendCustomer } from "@/lib/mappers";
+import { patientBloodGroups } from "@/data/patients";
 import { PatientFormDialog } from "@/components/admin/patients/PatientFormDialog";
 import {
   PatientProfileDialog,
@@ -44,18 +41,16 @@ type FormState = { mode: "add" } | { mode: "edit"; patient: Patient } | null;
 type SortOrder = "asc" | "desc";
 
 function getAge(dateOfBirth: string) {
+  if (!dateOfBirth) return 30;
   const [year, month, day] = dateOfBirth.split("-").map(Number);
-  const [todayYear, todayMonth, todayDay] = patientAgeReferenceDate
-    .split("-")
-    .map(Number);
-  let age = todayYear - year;
-  if (
-    todayMonth < month ||
-    (todayMonth === month && todayDay < day)
-  ) {
+  if (!year) return 30;
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const m = now.getMonth() + 1;
+  if (m < (month || 1) || (m === (month || 1) && now.getDate() < (day || 1))) {
     age -= 1;
   }
-  return age;
+  return Math.max(0, age);
 }
 
 function ageGroup(age: number) {
@@ -66,6 +61,8 @@ export function PatientManagement() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
   const [filters, setFilters] = useState<PatientFiltersState>(defaultFilters);
   const [sortKey, setSortKey] = useState<PatientSortKey>("name");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
@@ -75,24 +72,27 @@ export function PatientManagement() {
   const [patientToRemove, setPatientToRemove] = useState<Patient | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
-  const loadPatients = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const res = await api.get<{ customers: never[] }>("/api/customers");
-      setPatients(mapPatients(res.customers || []));
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Could not load patients.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void loadPatients();
-  }, [loadPatients]);
+    let cancelled = false;
+    api
+      .get<{ customers: BackendCustomer[] }>("/api/customers")
+      .then((res) => {
+        if (cancelled) return;
+        setPatients(mapPatients(res.customers || []));
+        setLoadError("");
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load patients.",
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const total = patients.length;
   const activeCount = patients.filter((p) => p.status === "Active").length;
@@ -181,46 +181,99 @@ export function PatientManagement() {
     }
   };
 
-  const savePatient = (values: PatientFormValues) => {
+  const savePatient = async (values: PatientFormValues) => {
     if (!formState) return;
-    if (formState.mode === "edit") {
-      const { patient } = formState;
-      setPatients((current) =>
-        current.map((item) =>
-          item.id === patient.id ? { ...values, id: patient.id } : item,
-        ),
+    setSaving(true);
+    setFormError("");
+    const payload = {
+      name: values.name,
+      email: values.email,
+      gender: values.gender,
+      date_of_birth: values.dateOfBirth,
+      blood_group: values.bloodGroup,
+      phone: values.phone,
+      address: values.address,
+      city: values.city,
+      registration_date: values.registrationDate,
+      status: values.status,
+      medical_conditions: values.medicalConditions,
+      allergies: values.allergies,
+      medications: values.medications,
+      emergency_contact: values.emergencyContact,
+    };
+
+    try {
+      if (formState.mode === "edit") {
+        const { patient } = formState;
+        const res = await api.put<{ customer: BackendCustomer }>(
+          `/api/customers/${patient.id}`,
+          payload,
+        );
+        const mapped = mapPatient(res.customer);
+        setPatients((current) =>
+          current.map((item) => (item.id === patient.id ? mapped : item)),
+        );
+        setAnnouncement(`${mapped.name}’s patient record was updated.`);
+      } else {
+        const res = await api.post<{ customer: BackendCustomer }>(
+          "/api/customers",
+          payload,
+        );
+        const mapped = mapPatient(res.customer);
+        setPatients((current) => [mapped, ...current]);
+        setAnnouncement(`${mapped.name} was added to the patient directory.`);
+      }
+      setFormState(null);
+      setCurrentPage(1);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not save patient record.",
       );
-      setAnnouncement(`${values.name}’s patient record was updated.`);
-    } else {
-      setPatients((current) => {
-        const highestId = current.reduce((highest, patient) => {
-          const number = Number(patient.id.replace("PT-", ""));
-          return Number.isNaN(number) ? highest : Math.max(highest, number);
-        }, 10464);
-        return [{ ...values, id: `PT-${highestId + 1}` }, ...current];
-      });
-      setAnnouncement(`${values.name} was added to the patient directory.`);
+    } finally {
+      setSaving(false);
     }
-    setFormState(null);
-    setCurrentPage(1);
   };
 
-  const confirmRemove = () => {
+  const confirmRemove = async () => {
     if (!patientToRemove) return;
-    setPatients((current) =>
-      current.filter((patient) => patient.id !== patientToRemove.id),
-    );
-    setAnnouncement(`${patientToRemove.name}’s patient record was removed.`);
-    setPatientToRemove(null);
+    const target = patientToRemove;
+    setLoadError("");
+    try {
+      await api.delete(`/api/customers/${target.id}`);
+      setPatients((current) =>
+        current.filter((patient) => patient.id !== target.id),
+      );
+      setAnnouncement(`${target.name}’s patient record was removed.`);
+      setPatientToRemove(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not delete patient record.",
+      );
+      setPatientToRemove(null);
+    }
   };
 
-  const updateStatus = (patient: Patient, status: Patient["status"]) => {
+  const updateStatus = async (patient: Patient, status: Patient["status"]) => {
+    const previous = patient.status;
+    setLoadError("");
     setPatients((current) =>
       current.map((item) =>
         item.id === patient.id ? { ...item, status } : item,
       ),
     );
-    setAnnouncement(`${patient.name}’s status changed to ${status}.`);
+    try {
+      await api.patch(`/api/customers/${patient.id}/status`, { status });
+      setAnnouncement(`${patient.name}’s status changed to ${status}.`);
+    } catch (err) {
+      setPatients((current) =>
+        current.map((item) =>
+          item.id === patient.id ? { ...item, status: previous } : item,
+        ),
+      );
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update patient status.",
+      );
+    }
   };
 
   return (
@@ -249,7 +302,10 @@ export function PatientManagement() {
         </div>
         <button
           className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90 sm:self-auto"
-          onClick={() => setFormState({ mode: "add" })}
+          onClick={() => {
+            setFormError("");
+            setFormState({ mode: "add" });
+          }}
           type="button"
         >
           <UserPlus aria-hidden="true" size={17} />
@@ -403,7 +459,10 @@ export function PatientManagement() {
           onSort={changeSort}
           onStatusChange={updateStatus}
           onView={setViewPatient}
-          onEdit={(patient) => setFormState({ mode: "edit", patient })}
+          onEdit={(patient) => {
+            setFormError("");
+            setFormState({ mode: "edit", patient });
+          }}
           onRemove={setPatientToRemove}
           onReset={() => {
             setFilters(defaultFilters);
@@ -414,7 +473,9 @@ export function PatientManagement() {
 
       {formState && (
         <PatientFormDialog
+          error={formError}
           patient={formState.mode === "edit" ? formState.patient : undefined}
+          saving={saving}
           onClose={() => setFormState(null)}
           onSave={savePatient}
         />

@@ -1,8 +1,4 @@
 import { CalendarDays, RotateCcw, Search } from "lucide-react";
-import {
-  appointmentDepartments,
-  appointmentDoctors,
-} from "@/data/appointments";
 import type {
   AppointmentFiltersState,
   AppointmentStatus,
@@ -10,12 +6,16 @@ import type {
 
 type AppointmentFiltersProps = {
   filters: AppointmentFiltersState;
+  doctors: string[];
+  departments: string[];
   onChange: (filters: AppointmentFiltersState) => void;
   onReset: () => void;
 };
 
 export function AppointmentFilters({
   filters,
+  doctors,
+  departments,
   onChange,
   onReset,
 }: AppointmentFiltersProps) {
@@ -90,7 +90,7 @@ export function AppointmentFilters({
             value={filters.doctor}
           >
             <option value="All">All doctors</option>
-            {appointmentDoctors.map((doctor) => (
+            {doctors.map((doctor) => (
               <option key={doctor} value={doctor}>
                 {doctor}
               </option>
@@ -109,7 +109,7 @@ export function AppointmentFilters({
             value={filters.department}
           >
             <option value="All">All departments</option>
-            {appointmentDepartments.map((department) => (
+            {departments.map((department) => (
               <option key={department} value={department}>
                 {department}
               </option>

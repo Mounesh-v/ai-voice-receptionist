@@ -39,7 +39,7 @@ export function CallDetailsPanel({
             <h2 className="mt-1 text-lg font-semibold text-primary" id="call-details-title">
               Call details &amp; conversation
             </h2>
-            <p className="mt-1 text-xs text-muted">Fictional sample call · demo data only</p>
+            <p className="mt-1 text-xs text-muted">Recorded AI receptionist session</p>
           </div>
           <button
             aria-label="Close call details"
@@ -77,7 +77,7 @@ export function CallDetailsPanel({
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-primary">Conversation transcript</h3>
-              <p className="mt-0.5 text-xs text-muted">Speaker labels and timestamps are from the sample record.</p>
+              <p className="mt-0.5 text-xs text-muted">Speaker labels and timestamps from the recorded conversation.</p>
             </div>
           </div>
           {call.transcript.length ? (
@@ -119,9 +119,9 @@ export function CallDetailsPanel({
         >
           <Headphones aria-hidden="true" className="mt-0.5 shrink-0 text-muted" size={17} />
           <div>
-            <h3 className="text-xs font-semibold text-text">Audio recording unavailable</h3>
+            <h3 className="text-xs font-semibold text-text">Audio recording not stored</h3>
             <p className="mt-1 text-xs leading-5 text-muted">
-              No sample audio file is configured for this demo call.
+              Voice audio streams are transcribed in real time; text transcripts are stored above.
             </p>
           </div>
         </section>
@@ -161,7 +161,9 @@ function Detail({
 }
 
 function formatDate(date: string) {
+  if (!date) return "—";
   const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -171,8 +173,10 @@ function formatDate(date: string) {
 }
 
 function formatTime(time: string) {
+  if (!time) return "—";
   const [hourText, minute] = time.split(":");
   const hour = Number(hourText);
+  if (Number.isNaN(hour)) return time;
   return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
 }
 

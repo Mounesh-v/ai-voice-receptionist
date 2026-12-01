@@ -1,9 +1,15 @@
 import { CalendarCheck2, TrendingUp } from "lucide-react";
-import { callAnalytics } from "@/data/calls";
-import type { CallDateRange } from "@/types/call";
 
-export function AppointmentConversion({ range }: { range: CallDateRange }) {
-  const data = callAnalytics[range];
+export function AppointmentConversion({
+  conversionPercent,
+  bookings,
+  totalCalls,
+}: {
+  conversionPercent: number;
+  bookings: number;
+  totalCalls: number;
+}) {
+  const clamped = Math.max(0, Math.min(100, conversionPercent));
 
   return (
     <section
@@ -21,26 +27,28 @@ export function AppointmentConversion({ range }: { range: CallDateRange }) {
       </div>
       <div className="mt-5 flex items-end gap-2">
         <p className="text-3xl font-semibold tracking-tight text-primary">
-          {data.conversionPercent.toFixed(1)}%
+          {conversionPercent.toFixed(1)}%
         </p>
-        <p className="pb-1 text-xs text-muted">{data.bookings.toLocaleString()} bookings</p>
+        <p className="pb-1 text-xs text-muted">{bookings.toLocaleString()} bookings</p>
       </div>
       <div
-        aria-label={`${data.conversionPercent.toFixed(1)}% of calls resulted in a booking`}
+        aria-label={`${conversionPercent.toFixed(1)}% of calls resulted in a booking`}
         aria-valuemax={100}
         aria-valuemin={0}
-        aria-valuenow={data.conversionPercent}
+        aria-valuenow={conversionPercent}
         className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"
         role="progressbar"
       >
         <div
           className="h-full rounded-full bg-secondary transition-[width]"
-          style={{ width: `${data.conversionPercent}%` }}
+          style={{ width: `${clamped}%` }}
         />
       </div>
       <p className="mt-3 flex items-center gap-1.5 text-xs text-emerald-700">
         <TrendingUp aria-hidden="true" size={14} />
-        {data.conversionChange}
+        {totalCalls > 0
+          ? `${bookings} of ${totalCalls} sessions resulted in a booking`
+          : "No call sessions recorded in this period"}
       </p>
     </section>
   );

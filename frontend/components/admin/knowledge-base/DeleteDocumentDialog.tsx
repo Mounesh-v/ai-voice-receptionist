@@ -52,8 +52,8 @@ export function DeleteDocumentDialog({
           <Trash2 aria-hidden="true" size={20} />
         </span>
         <p className="mt-4 text-sm leading-6 text-text">
-          Remove <strong>{documentRecord.name}</strong> ({documentRecord.id}) from this local demo library?
-          This action cannot be undone in the current session.
+          Remove <strong>{documentRecord.name}</strong> ({documentRecord.id}) from the knowledge base and vector index?
+          This action cannot be undone.
         </p>
         <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
           <button

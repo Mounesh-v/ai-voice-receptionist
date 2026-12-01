@@ -49,6 +49,25 @@ class AppointmentCreate(BaseModel):
         max_length=1000
     )
 
+    user_id: Optional[str] = Field(
+        default=None,
+        max_length=100
+    )
+
+    department: Optional[str] = Field(
+        default=None,
+        max_length=150
+    )
+
+
+class AdminAppointmentUpdate(BaseModel):
+    doctor_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    service: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    department: Optional[str] = Field(default=None, max_length=150)
+    reason: Optional[str] = Field(default=None, max_length=1000)
+    appointment_start: Optional[datetime] = None
+    status: Optional[str] = Field(default=None, max_length=50)
+
 
 class RescheduleRequest(BaseModel):
     new_start: datetime
@@ -142,16 +161,34 @@ def make_slot_id(
 # RESPONSE HELPER
 # ============================================================
 
-def public_appointment(doc: dict) -> dict:
+def public_appointment(doc: dict, doctor_map: Optional[dict] = None) -> dict:
     """
     Remove MongoDB's internal ObjectId before returning
     the document through FastAPI.
     """
-
-    return {
+    cleaned = {
         key: value
         for key, value in doc.items()
         if key != "_id"
+    }
+    if doctor_map is not None:
+        doctor = doctor_map.get(cleaned.get("doctor_id"))
+        if doctor:
+            if not cleaned.get("doctor_name"):
+                cleaned["doctor_name"] = doctor.get("name")
+            if not cleaned.get("department"):
+                cleaned["department"] = doctor.get("department") or doctor.get("specialization")
+    return cleaned
+
+
+def _doctor_lookup_map() -> dict[str, dict]:
+    db = get_db()
+    if db is None:
+        return {}
+    return {
+        doc["doctor_id"]: doc
+        for doc in db["doctors"].find({}, {"_id": 0, "doctor_id": 1, "name": 1, "department": 1, "specialization": 1})
+        if doc.get("doctor_id")
     }
 
 
@@ -328,8 +365,16 @@ def create_appointment_record(
             detail="This doctor is already booked at that time"
         )
 
-    # 6. Generate appointment ID
+    # 6. Generate appointment ID & enrich doctor metadata
     appointment_id = str(uuid4())
+    db = get_db()
+    doctor_doc = db["doctors"].find_one({"doctor_id": payload.doctor_id}) if db is not None else None
+    doctor_name = doctor_doc.get("name") if doctor_doc else None
+    department = (
+        payload.department
+        or (doctor_doc.get("department") if doctor_doc else None)
+        or (doctor_doc.get("specialization") if doctor_doc else None)
+    )
 
     # 7. Create appointment document
     doc = {
@@ -338,6 +383,8 @@ def create_appointment_record(
         "customer_name": customer_name,
         "customer_email": customer_email,
         "doctor_id": payload.doctor_id,
+        "doctor_name": doctor_name,
+        "department": department,
         "service": payload.service,
         "reason": payload.reason,
         "appointment_start": iso(start),
@@ -377,11 +424,31 @@ def book_appointment(
     Swagger/API endpoint.
     Uses the shared booking function.
     """
+    target_user_id = current_user.user_id
+    target_name = current_user.name
+    target_email = current_user.email
+
+    if current_user.role == "admin" and payload.user_id:
+        users = get_users_collection()
+        patient_doc = (
+            users.find_one({"_id": ObjectId(payload.user_id)})
+            if users is not None and ObjectId.is_valid(payload.user_id)
+            else None
+        )
+        if not patient_doc:
+            raise HTTPException(
+                status_code=404,
+                detail="Selected patient account was not found"
+            )
+        target_user_id = str(patient_doc["_id"])
+        target_name = patient_doc.get("name", "")
+        target_email = patient_doc.get("email", "")
+
     return create_appointment_record(
         payload=payload,
-        user_id=current_user.user_id,
-        customer_name=current_user.name,
-        customer_email=current_user.email
+        user_id=target_user_id,
+        customer_name=target_name,
+        customer_email=target_email,
     )
 
 
@@ -415,9 +482,10 @@ def my_appointments(
         )
     )
 
+    doctor_map = _doctor_lookup_map()
     return {
         "appointments": [
-            public_appointment(doc)
+            public_appointment(doc, doctor_map)
             for doc in docs
         ]
     }
@@ -439,6 +507,7 @@ def list_all_appointments(
     """
 
     appointments, _ = collections()
+    doctor_map = _doctor_lookup_map()
 
     docs = (
         appointments
@@ -451,7 +520,7 @@ def list_all_appointments(
 
     return {
         "appointments": [
-            public_appointment(doc)
+            public_appointment(doc, doctor_map)
             for doc in docs
         ]
     }
@@ -789,3 +858,100 @@ def reschedule_appointment(
         user_id=current_user.user_id,
         role=current_user.role
     )
+
+
+# ============================================================
+# ADMIN - UPDATE APPOINTMENT
+# ============================================================
+
+@router.patch("/{appointment_id}")
+def admin_update_appointment(
+    appointment_id: str,
+    payload: AdminAppointmentUpdate,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Admin-only endpoint to update appointment fields, doctor, time, or status."""
+    appointments, slots_collection = collections()
+    doc = find_appointment_or_404(appointments, appointment_id)
+
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        return public_appointment(doc, _doctor_lookup_map())
+
+    allowed_statuses = {"scheduled", "pending", "completed", "cancelled"}
+    new_status = changes.get("status", doc.get("status", "scheduled"))
+    if new_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status '{new_status}'. Allowed: {', '.join(sorted(allowed_statuses))}",
+        )
+
+    old_doctor_id = doc["doctor_id"]
+    new_doctor_id = changes.get("doctor_id", old_doctor_id)
+    old_start = datetime.fromisoformat(doc["appointment_start"]).astimezone(timezone.utc)
+    if "appointment_start" in changes and changes["appointment_start"] is not None:
+        new_start = as_utc(changes["appointment_start"])
+    else:
+        new_start = old_start
+
+    old_key = make_slot_id(old_doctor_id, old_start)
+    new_key = make_slot_id(new_doctor_id, new_start)
+
+    slot_changed = old_key != new_key
+    was_active = doc.get("status") != "cancelled"
+    will_be_active = new_status != "cancelled"
+
+    if will_be_active and (slot_changed or not was_active):
+        try:
+            slots_collection.insert_one(
+                {
+                    "_id": new_key,
+                    "doctor_id": new_doctor_id,
+                    "appointment_start": iso(new_start),
+                }
+            )
+        except DuplicateKeyError:
+            raise HTTPException(
+                status_code=409,
+                detail="This doctor is already booked at that time",
+            )
+
+    updates: dict = {
+        "updated_at": iso(datetime.now(timezone.utc)),
+    }
+    if "doctor_id" in changes:
+        updates["doctor_id"] = new_doctor_id
+        db = get_db()
+        doctor_doc = db["doctors"].find_one({"doctor_id": new_doctor_id}) if db is not None else None
+        if doctor_doc:
+            updates["doctor_name"] = doctor_doc.get("name")
+            if "department" not in changes:
+                updates["department"] = doctor_doc.get("department") or doctor_doc.get("specialization")
+    if "department" in changes:
+        updates["department"] = changes["department"]
+    if "service" in changes:
+        updates["service"] = changes["service"]
+    if "reason" in changes:
+        updates["reason"] = changes["reason"]
+    if "appointment_start" in changes and changes["appointment_start"] is not None:
+        updates["appointment_start"] = iso(new_start)
+        updates["appointment_end"] = iso(new_start + timedelta(minutes=SLOT_MINUTES))
+    if "status" in changes:
+        updates["status"] = new_status
+        if new_status == "cancelled":
+            updates["cancelled_at"] = updates["updated_at"]
+
+    result = appointments.update_one(
+        {"appointment_id": appointment_id},
+        {"$set": updates},
+    )
+    if result.matched_count == 0:
+        if will_be_active and (slot_changed or not was_active):
+            slots_collection.delete_one({"_id": new_key})
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    if was_active and (not will_be_active or slot_changed):
+        slots_collection.delete_one({"_id": old_key})
+
+    updated_doc = find_appointment_or_404(appointments, appointment_id)
+    return public_appointment(updated_doc, _doctor_lookup_map())

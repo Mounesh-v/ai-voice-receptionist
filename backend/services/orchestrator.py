@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any, TypedDict
 
@@ -354,15 +355,42 @@ def _is_simple_social_message(text: str) -> bool:
     )
 
     social_messages = {
-        "hello", "hi", "hey",
-        "good morning", "good afternoon", "good evening",
-        "thanks", "thank you",
-        "bye", "goodbye",
+        "hello", "hi", "hey", "hi there", "hello there",
+        "good morning", "good afternoon", "good evening", "good night",
+        "thanks", "thank you", "thank you very much", "thanks a lot",
+        "ok thanks", "okay thanks",
+        "bye", "goodbye", "see you",
         "namaste", "नमस्ते", "ನಮಸ್ಕಾರ", "నమస్కారం",
-        "ಹಲೋ", "హలో",
+        "ಹಲೋ", "హలో", "धन्यवाद", "ಧನ್ಯವಾದಗಳು",
     }
 
     return cleaned in social_messages
+
+
+_FAST_CRUD_PATTERNS = (
+    re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
+    re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
+    re.compile(r"\b(available|availability|slots?)\b.*\b(doctor|cardiologist|dermatologist|neurologist|orthopedic|pediatrician|physician|dr\.?)\b", re.I),
+    re.compile(r"\b(doctor|cardiologist|dermatologist|neurologist|orthopedic|pediatrician|physician|dr\.?)\b.*\b(available|availability|slots?)\b", re.I),
+    re.compile(r"\b(my appointments?|check my appointment|appointment status)\b", re.I),
+)
+
+_FAST_RAG_PATTERNS = (
+    re.compile(r"\b(visiting hours|opd timings?|emergency department|pharmacy|consultation fees?|parking|canteen|icu|hospital address|location)\b", re.I),
+)
+
+
+def _fast_route(text: str) -> str | None:
+    """Deterministic fast-path router for unambiguous queries (avoids extra LLM hop)."""
+    if _is_simple_social_message(text):
+        return "conversational"
+    for pat in _FAST_CRUD_PATTERNS:
+        if pat.search(text):
+            return "crud"
+    for pat in _FAST_RAG_PATTERNS:
+        if pat.search(text):
+            return "rag"
+    return None
 
 
 async def decide_route(state: TurnState) -> dict:
@@ -399,11 +427,12 @@ async def decide_route(state: TurnState) -> dict:
             "clarification_question": "",
         }
 
-    # Avoid Groq intent analysis for exact social messages.
-    if _is_simple_social_message(transcript):
+    # Deterministic fast path for unambiguous social, CRUD, and FAQ turns.
+    fast = _fast_route(transcript)
+    if fast is not None:
         add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
         return {
-            "route": "conversational",
+            "route": fast,
             "clarification_question": "",
         }
 

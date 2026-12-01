@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 import logging
 import re
+import time as _time
 from typing import Any, Literal, Optional
 from zoneinfo import ZoneInfo
 
@@ -30,10 +31,11 @@ from api.appointments import (
     get_scheduled_appointments,
     reschedule_appointment_record,
 )
-from config import GROQ_API_KEY, GROQ_MODEL
+from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
 from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
+from services.perf_metrics import add_metric, record_llm_call
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,7 @@ _CRUD_SYSTEM_PROMPT = (
     "ask the user for explicit confirmation with the details before calling the tool with confirmed=True.\n"
     "- If the tool returns 'confirmation_required', politely ask the user to confirm the details.\n"
     "- If the user says 'yes', 'confirm', 'go ahead', call the tool with confirmed=True.\n"
-    "- Keep your final response concise, warm, and natural for voice output."
+    "- Reply in 1-3 short spoken sentences. No markdown, lists, emojis, or URLs; write times and dates speakably."
 )
 
 
@@ -655,6 +657,7 @@ async def run_crud_agent_turn(
     user_role: str = "patient",
     conversation_id: str = "",
     history: Optional[list[dict[str, str]]] = None,
+    facts: Optional[list[str]] = None,
     max_iterations: int = 4,
 ) -> str:
     """Run one natural-language CRUD turn using Groq GPT-OSS-120B with bound tools."""
@@ -671,6 +674,8 @@ async def run_crud_agent_turn(
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.2,
+        max_tokens=300,
+        reasoning_effort=GROQ_REASONING_EFFORT,
         request_timeout=20,
         max_retries=1,
     ).bind_tools(tools)
@@ -679,6 +684,13 @@ async def run_crud_agent_turn(
     pending = await get_pending_action(conversation_id) if conversation_id else None
 
     system_prompt = _CRUD_SYSTEM_PROMPT
+    fact_lines = [f"- {f}" for f in (facts or []) if str(f).strip()]
+    if fact_lines:
+        system_prompt += (
+            "\n\nWHAT YOU ALREADY KNOW ABOUT THIS CALLER "
+            "(from earlier conversations - use only when relevant):\n"
+            + "\n".join(fact_lines)
+        )
     if pending:
         system_prompt += (
             f"\n\nCURRENT PENDING ACTION AWAITING USER CONFIRMATION:\n"
@@ -698,10 +710,13 @@ async def run_crud_agent_turn(
     messages.append(HumanMessage(content=transcript))
 
     for _ in range(max_iterations):
+        llm_t0 = _time.perf_counter()
         ai_msg = await llm.ainvoke(messages)
+        elapsed_ms = (_time.perf_counter() - llm_t0) * 1000.0
         messages.append(ai_msg)
 
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
+        record_llm_call(elapsed_ms, is_final_response=(not tool_calls))
         if not tool_calls:
             return str(ai_msg.content or "").strip()
 
@@ -713,7 +728,9 @@ async def run_crud_agent_turn(
             if tool is None:
                 result = json.dumps({"status": "error", "message": f"Unknown tool: {name}"})
             else:
+                t_tool0 = _time.perf_counter()
                 result = await tool.ainvoke(args)
+                add_metric("mongo_ms", (_time.perf_counter() - t_tool0) * 1000.0)
             messages.append(ToolMessage(content=str(result), tool_call_id=call_id))
 
     return "I'm sorry, I couldn't complete that request right now. Please try again."

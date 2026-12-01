@@ -8,9 +8,9 @@ patient details), resolves follow-ups using conversation history, and classifies
 - 'rag': Hospital knowledge, departments, facilities, policies, visiting hours, contact details, FAQs.
 - 'conversational': Greetings, thanks, polite banter, confirmations, or clarification requests.
 """
-
 from __future__ import annotations
 
+import time
 import json
 import logging
 from typing import Any, Literal, Optional
@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 
-from config import GROQ_API_KEY, GROQ_MODEL
+from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
+from services.perf_metrics import record_llm_call
 
 logger = logging.getLogger(__name__)
 
@@ -85,9 +86,12 @@ def _get_intent_llm():
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.0,
+        max_tokens=256,
+        reasoning_effort=GROQ_REASONING_EFFORT,
         request_timeout=15,
         max_retries=1,
     ).with_structured_output(IntentAnalysisResult)
+
 
 
 async def analyze_user_intent(
@@ -96,51 +100,99 @@ async def analyze_user_intent(
     current_date: str,
     history: Optional[list[dict[str, str]]] = None,
     pending_action: Optional[dict[str, Any]] = None,
+    facts: Optional[list[str]] = None,
 ) -> IntentAnalysisResult:
-    """Analyze the caller's utterance to extract intent, entities, and optimal route."""
-    cleaned = transcript.strip()
+    """Analyze caller utterance and extract intent, entities, and route."""
+
+    started = time.perf_counter()
+
+    # 1. Initialize variables before any possible exception
+    cleaned = (transcript or "").strip()
+
     if not cleaned:
         return IntentAnalysisResult(
             route="conversational",
             intent="general_chat",
             needs_clarification=True,
-            clarification_question="Hello! How may I assist you with hospital services or appointments today?",
+            clarification_question=(
+                "Hello! How may I assist you with hospital services "
+                "or appointments today?"
+            ),
         )
 
-    # Format history concisely for contextual pronoun and state resolution
+    # 2. Prepare recent conversation history
     history_lines: list[str] = []
+
     for msg in (history or [])[-6:]:
         role = msg.get("role", "unknown")
         content = msg.get("content", "")
+
         if content:
             history_lines.append(f"{role.capitalize()}: {content}")
 
+    # 3. Build context prompt before calling Groq
     context_prompt = (
         f"Today's date in India: {current_date}\n\n"
+    )
+
+    # Long-term facts (name, language preference, ...) let the router
+    # answer identity questions instead of asking for the name again.
+    fact_lines = [f"- {f}" for f in (facts or []) if str(f).strip()]
+    if fact_lines:
+        context_prompt += (
+            "Known facts about this caller (from earlier "
+            "conversations):\n" + "\n".join(fact_lines) + "\n\n"
+        )
+
+    context_prompt += (
         f"Recent conversation turns:\n"
         f"{chr(10).join(history_lines) if history_lines else 'None (First turn)'}\n\n"
     )
 
     if pending_action:
         context_prompt += (
-            f"Active pending confirmation state:\n"
-            f"{json.dumps(pending_action)}\n"
-            "If caller says 'yes', 'confirm', 'go ahead', classify route as 'crud' with confirmation intent.\n\n"
+            "Active pending confirmation state:\n"
+            f"{json.dumps(pending_action, default=str)}\n"
+            "If caller says yes, confirm, or go ahead, "
+            "classify as CRUD confirmation.\n\n"
         )
 
-    context_prompt += f"Latest caller utterance:\n\"{cleaned}\"\n\nAnalyze and classify."
+    context_prompt += (
+        f'Latest caller utterance:\n"{cleaned}"\n\n'
+        "Analyze and classify."
+    )
 
+    # 4. Call Groq intent model
     try:
         structured_llm = _get_intent_llm()
+
         result: IntentAnalysisResult = await structured_llm.ainvoke([
             SystemMessage(content=INTENT_ANALYSIS_SYSTEM_PROMPT),
             HumanMessage(content=context_prompt),
         ])
-        return result
-    except Exception as exc:
-        logger.warning("LLM intent analysis failed: %r; using fallback classifier", exc)
-        return _fallback_rule_classifier(cleaned, pending_action)
 
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        record_llm_call(elapsed_ms, is_final_response=False)
+        print(
+            f"[LATENCY] Intent analysis: "
+            f"{elapsed_ms / 1000.0:.3f}s"
+        )
+
+        return result
+
+    except Exception as exc:
+        print(
+            f"[LATENCY] Intent analysis failed after "
+            f"{time.perf_counter() - started:.3f}s"
+        )
+
+        logger.warning(
+            "LLM intent analysis failed: %r; using fallback classifier",
+            exc,
+        )
+
+        # 5. Safe fallback
+        return _fallback_rule_classifier(cleaned, pending_action)
 
 def _fallback_rule_classifier(
     text: str,

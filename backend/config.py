@@ -14,6 +14,8 @@ DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
 # Groq (LLM)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_REASONING_EFFORT = os.getenv("GROQ_REASONING_EFFORT", "low").strip()
+CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "256"))
 
 # MongoDB Database Configuration
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")

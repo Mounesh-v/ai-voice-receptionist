@@ -150,6 +150,7 @@ async def voice(websocket: WebSocket):
 
             # Used to cancel the currently running AI response.
             current_turn_task = None
+            current_turn_id: str | None = None
 
             async def send_json(data: dict):
                 """Safely send JSON to the browser."""
@@ -161,12 +162,16 @@ async def voice(websocket: WebSocket):
                     pass
 
             async def interrupt_ai():
-                if not audio_playing.is_set():
+                nonlocal current_turn_id
+                if not audio_playing.is_set() and not speaking.is_set():
                     return
 
                 print("AI interrupted by caller")
 
-                await send_json({"type": "interrupt"})
+                await send_json({
+                    "type": "interrupt",
+                    **({"turn_id": current_turn_id} if current_turn_id else {}),
+                })
 
                 if current_turn_task is not None:
                     if not current_turn_task.done():
@@ -310,9 +315,13 @@ async def voice(websocket: WebSocket):
                 This entire function becomes cancellable when
                 the caller interrupts the AI.
                 """
+                nonlocal current_turn_id
                 turn_started = time.perf_counter()
+                turn_id = uuid.uuid4().hex[:12]
+                current_turn_id = turn_id
                 metrics, metrics_token = start_turn_metrics(
                     conversation_id=conversation_id,
+                    turn_id=turn_id,
                     stt_ms=stt_ms,
                 )
                 tts_started: float | None = None
@@ -357,6 +366,7 @@ async def voice(websocket: WebSocket):
                             await send_json({
                                 "type": "text_delta",
                                 "delta": delta,
+                                "turn_id": turn_id,
                             })
                             for ready in buf.push(delta):
                                 await text_queue.put((ready, reply_lang_holder[0]))
@@ -415,7 +425,7 @@ async def voice(websocket: WebSocket):
                 sender_task = None
 
                 try:
-                    await send_json({"type": "ai_thinking"})
+                    await send_json({"type": "ai_thinking", "turn_id": turn_id})
                     llm_started = time.perf_counter()
 
                     sender_task = asyncio.create_task(_audio_sender())
@@ -443,6 +453,7 @@ async def voice(websocket: WebSocket):
                         "type": "ai_response",
                         "response": answer,
                         "language": reply_language,
+                        "turn_id": turn_id,
                     })
 
                     await tts_task
@@ -485,7 +496,7 @@ async def voice(websocket: WebSocket):
                     speaking.clear()
 
                     with contextlib.suppress(Exception):
-                        await send_json({"type": "ai_done"})
+                        await send_json({"type": "ai_done", "turn_id": turn_id})
 
             async def turn_worker():
 
@@ -541,6 +552,7 @@ async def voice(websocket: WebSocket):
 
                         await send_json({
                             "type": "fallback",
+                            **({"turn_id": current_turn_id} if current_turn_id else {}),
                             "message": (
                                 "I'm sorry, "
                                 "I'm having trouble "

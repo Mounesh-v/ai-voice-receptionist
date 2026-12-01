@@ -81,6 +81,11 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
   // Live (not yet final) user transcript, if the backend sends partials.
   const [currentTranscript, setCurrentTranscript] = useState("");
+  const [streamingAiText, setStreamingAiText] = useState("");
+
+  // Turn tracking to drop stale messages/deltas after barge-in.
+  const activeTurnIdRef = useRef(null);
+  const interruptedTurnIdsRef = useRef(new Set());
 
   // Stops the 16 kHz PCM mic stream (AudioWorklet) started for STT.
   const stopMicRef = useRef(null);
@@ -399,6 +404,18 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
         if (typeof event.data === "string") {
           try {
             const data = JSON.parse(event.data);
+            const turnId = data.turn_id || null;
+
+            // Drop stale messages from an interrupted or superseded turn.
+            if (
+              turnId &&
+              data.type !== "ai_thinking" &&
+              data.type !== "interrupt" &&
+              (interruptedTurnIdsRef.current.has(turnId) ||
+                (activeTurnIdRef.current && turnId !== activeTurnIdRef.current))
+            ) {
+              return;
+            }
 
             // User transcript. Final ones become chat messages
             // straight away (no stale-state lookups).
@@ -412,28 +429,44 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             }
 
             if (data.type === "ai_thinking") {
+              if (turnId) activeTurnIdRef.current = turnId;
+              setStreamingAiText("");
               setAssistantState("thinking");
             }
 
+            if (data.type === "text_delta" && data.delta) {
+              setStreamingAiText((prev) => prev + data.delta);
+            }
+
             if (data.type === "ai_response" && data.response) {
+              setStreamingAiText("");
               addMessage("ai", data.response);
             }
 
             // Backend could not process the turn (shown, not spoken).
             if (data.type === "fallback" && data.message) {
+              setStreamingAiText("");
               addMessage("ai", data.message);
             }
 
             if (data.type === "ai_done") {
+              setStreamingAiText("");
               setAssistantState(null);
             }
 
             if (data.type === "error") {
+              setStreamingAiText("");
               setError(data.message || "Voice service error occurred.");
             }
 
             // Barge-in: stop any AI audio already queued or playing.
             if (data.type === "clear_audio" || data.type === "interrupt") {
+              if (turnId) interruptedTurnIdsRef.current.add(turnId);
+              if (activeTurnIdRef.current) {
+                interruptedTurnIdsRef.current.add(activeTurnIdRef.current);
+              }
+              activeTurnIdRef.current = null;
+              setStreamingAiText("");
               stopPlayback();
             }
           } catch (err) {
@@ -823,8 +856,20 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               </div>
             )}
 
+            {/* Streaming AI Text */}
+            {streamingAiText && (
+              <div className="flex items-start gap-3 justify-start">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xs">
+                  <Bot className="h-4 w-4" />
+                </div>
+                <div className="max-w-[80%] rounded-2xl rounded-tl-none border border-slate-200/60 bg-slate-100 px-4 py-3 text-sm leading-relaxed text-slate-900">
+                  <p>{streamingAiText}</p>
+                </div>
+              </div>
+            )}
+
             {/* AI Thinking / Processing Indicator */}
-            {assistantState === "thinking" && (
+            {assistantState === "thinking" && !streamingAiText && (
               <div className="flex items-start gap-3 justify-start">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xs">
                   <Bot className="h-4 w-4" />

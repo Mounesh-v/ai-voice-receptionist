@@ -194,6 +194,12 @@ class StreamingSpeech:
         if not clean:
             return
         language = language_code or self.language_code or DEFAULT_LANGUAGE
+
+        cached = get_cached_phrase_pcm(clean, language)
+        if cached:
+            await on_chunk(cached)
+            return
+
         forwarded = False
 
         async def guarded(chunk: bytes):
@@ -282,6 +288,33 @@ class StreamingSpeech:
         if manager is not None:
             with contextlib.suppress(Exception):
                 await manager.__aexit__(None, None, None)
+
+
+# In-memory cache of pre-synthesized 24kHz PCM16 for fixed phrases: (lang, normalized_text) -> bytes
+_PHRASE_PCM_CACHE: dict[tuple[str, str], bytes] = {}
+
+
+def _phrase_key(text: str, language_code: str) -> tuple[str, str]:
+    return (language_code or DEFAULT_LANGUAGE, " ".join(text.strip().lower().split()))
+
+
+def get_cached_phrase_pcm(text: str, language_code: str = DEFAULT_LANGUAGE) -> bytes | None:
+    return _PHRASE_PCM_CACHE.get(_phrase_key(text, language_code))
+
+
+async def warm_fixed_phrases(phrases_by_lang: dict[str, list[str]]) -> None:
+    """Best-effort pre-synthesis of fixed phrases into _PHRASE_PCM_CACHE."""
+    for lang, phrases in phrases_by_lang.items():
+        for phrase in phrases:
+            key = _phrase_key(phrase, lang)
+            if key in _PHRASE_PCM_CACHE:
+                continue
+            try:
+                pcm = await generate_speech_pcm(phrase, lang)
+                if pcm:
+                    _PHRASE_PCM_CACHE[key] = pcm
+            except Exception as exc:
+                print(f"Phrase warmup skipped ({lang}): {exc!r}")
 
 
 async def generate_speech_pcm(

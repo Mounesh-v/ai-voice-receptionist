@@ -91,9 +91,23 @@ async def lifespan(app: FastAPI):
         except Exception as error:
             print("Groq warmup skipped:", repr(error))
 
+    async def _warm_tts_phrases():
+        try:
+            from services.text_to_speech import warm_fixed_phrases
+            await warm_fixed_phrases({
+                "en-IN": [
+                    "Hello! How can I assist you with our services or appointments today?",
+                    "You're welcome! Let me know if there is anything else I can help you with.",
+                    "I'm sorry, I'm having trouble processing that right now. Could you please try again?",
+                ],
+            })
+        except Exception as error:
+            print("TTS phrase warmup skipped:", repr(error))
+
     # Run network-bound warmups concurrently in background so startup/health stays fast.
     _spawn(asyncio.to_thread(_warm_vector_stores))
     _spawn(_warm_groq())
+    _spawn(_warm_tts_phrases())
 
     yield
 

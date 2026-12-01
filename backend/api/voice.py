@@ -10,6 +10,11 @@ from config import SESSION_COOKIE_NAME
 from database.redis import get_session
 from services.memory.updater import schedule_memory_update
 from services.orchestrator import run_turn
+from services.perf_metrics import (
+    add_metric,
+    reset_turn_metrics,
+    start_turn_metrics,
+)
 from services.speech_to_text import SarvamSTT
 from services.text_to_speech import (
     SAMPLE_RATE,
@@ -51,6 +56,14 @@ def speakable_language(code: str | None) -> str:
     return code if code in LANGUAGE_NAMES else DEFAULT_LANGUAGE
 
 
+async def _warmup_tts(tts: StreamingSpeech, language: str) -> None:
+    """Best-effort TTS pre-open; never raises into the session."""
+    try:
+        await tts.warmup(language)
+    except Exception as error:
+        print("TTS warmup failed:", repr(error))
+
+
 @router.websocket("/voice")
 async def voice(websocket: WebSocket):
     # Authenticate before accepting the connection.
@@ -85,7 +98,16 @@ async def voice(websocket: WebSocket):
     await websocket.accept()
 
     print("Browser WebSocket connected")
+    _bg_tasks: set[asyncio.Task] = set()
+
+    def _spawn_bg(coro) -> asyncio.Task:
+        t = asyncio.create_task(coro)
+        _bg_tasks.add(t)
+        t.add_done_callback(_bg_tasks.discard)
+        return t
+
     async def persist_message(role: str, content: str):
+        t0 = time.perf_counter()
         try:
             await run_in_threadpool(
                 save_message,
@@ -94,6 +116,7 @@ async def voice(websocket: WebSocket):
                 role,
                 content,
             )
+            add_metric("mongo_ms", (time.perf_counter() - t0) * 1000.0)
         except Exception as error:
             # History failure should not interrupt the live voice session.
             print("Conversation memory save failed:", repr(error))
@@ -108,11 +131,21 @@ async def voice(websocket: WebSocket):
 
             print("Connected to Sarvam STT + TTS")
 
-            # (transcript, language_code)
-            turn_queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
+            # Open the TTS socket now (background) so the first reply
+            # does not pay connect + configure on the critical path.
+            # speak() awaits the same open lock if it races us.
+            tts_warmup = asyncio.create_task(
+                _warmup_tts(tts, selected_language)
+            )
+
+            # (transcript, language_code, stt_ms)
+            turn_queue: asyncio.Queue[tuple[str, str, float | None]] = asyncio.Queue()
+            speech_started_at: float | None = None
 
             # True while AI is generating/speaking.
             speaking = asyncio.Event()
+            # True once TTS audio chunks have started streaming to the browser.
+            audio_playing = asyncio.Event()
 
             # Used to cancel the currently running AI response.
             current_turn_task = None
@@ -127,25 +160,19 @@ async def voice(websocket: WebSocket):
                     pass
 
             async def interrupt_ai():
-                if not speaking.is_set():
+                if not audio_playing.is_set():
                     return
 
                 print("AI interrupted by caller")
 
-                # Tell browser to immediately stop
-                # currently playing audio.
-                await send_json({
-                    "type": "interrupt"
-                })
+                await send_json({"type": "interrupt"})
 
-                # Cancelling the turn also closes the TTS socket
-                # (Sarvam has no in-band cancel).
                 if current_turn_task is not None:
                     if not current_turn_task.done():
                         current_turn_task.cancel()
 
+                audio_playing.clear()
                 speaking.clear()
-
             async def mic_to_stt():
                 """
                 Browser client -> audio bytes or JSON text message.
@@ -182,7 +209,7 @@ async def voice(websocket: WebSocket):
                                         })
 
                                         await persist_message("user", user_text)
-                                        await turn_queue.put((user_text, selected_language))
+                                        await turn_queue.put((user_text, selected_language, 0.0))
                             except json.JSONDecodeError:
                                 pass
 
@@ -204,6 +231,7 @@ async def voice(websocket: WebSocket):
                     # -------------------------------------------------
 
                     if event_type == "speech_start":
+                        speech_started_at = time.perf_counter()
 
                         await interrupt_ai()
 
@@ -216,6 +244,12 @@ async def voice(websocket: WebSocket):
                     if event_type == "transcript":
 
                         transcript = event["text"]
+                        stt_ms = (
+                            (time.perf_counter() - speech_started_at) * 1000.0
+                            if speech_started_at is not None
+                            else None
+                        )
+                        speech_started_at = None
 
                         # The caller picked the language up front, so use
                         # it rather than Sarvam's per-utterance guess.
@@ -242,7 +276,7 @@ async def voice(websocket: WebSocket):
                         
                         await persist_message("user", transcript)
                         await turn_queue.put(
-                            (transcript, language)
+                            (transcript, language, stt_ms)
                         )
 
                         continue
@@ -263,10 +297,11 @@ async def voice(websocket: WebSocket):
                 raise RuntimeError(
                     "Sarvam STT connection closed"
                 )
-
+            
             async def handle_turn(
                 transcript: str,
                 language: str,
+                stt_ms: float | None = None,
             ):
                 """
                 Generate AI response and stream TTS.
@@ -274,7 +309,12 @@ async def voice(websocket: WebSocket):
                 This entire function becomes cancellable when
                 the caller interrupts the AI.
                 """
-
+                turn_started = time.perf_counter()
+                metrics, metrics_token = start_turn_metrics(
+                    conversation_id=conversation_id,
+                    stt_ms=stt_ms,
+                )
+                tts_started: float | None = None
                 speaking.set()
 
                 state = {
@@ -283,18 +323,21 @@ async def voice(websocket: WebSocket):
                 }
 
                 async def forward(chunk: bytes):
-
                     if state["started_at"] is None:
-                        state["started_at"] = (
-                            time.monotonic()
+                        now_perf = time.perf_counter()
+                        state["started_at"] = time.monotonic()
+                        audio_playing.set()
+                        metrics.ttfa_ms = (now_perf - turn_started) * 1000.0
+                        if tts_started is not None:
+                            metrics.tts_first_audio_ms = (now_perf - tts_started) * 1000.0
+
+                        print(
+                            f"[LATENCY] First TTS audio: "
+                            f"{now_perf - turn_started:.3f}s"
                         )
 
                     state["bytes"] += len(chunk)
-
-                    await websocket.send_bytes(
-                        chunk
-                    )
-
+                    await websocket.send_bytes(chunk)
                 caller_language = speakable_language(language)
 
                 try:
@@ -302,7 +345,7 @@ async def voice(websocket: WebSocket):
                     await send_json({
                         "type": "ai_thinking"
                     })
-
+                    llm_started = time.perf_counter()
                     # ---------------------------------------------
                     # ANSWER (LangGraph orchestrator: memory,
                     # routing, RAG / appointment tools, LLM)
@@ -321,12 +364,14 @@ async def voice(websocket: WebSocket):
                         user_role=current_user.get("role") or "patient",
                     )
 
+                    print(f"[LATENCY] Orchestration total: "f"{time.perf_counter() - llm_started:.3f}s")
                     answer = result.get("response") or ""
                     reply_language = (
                         result.get("reply_language") or caller_language
                     )
 
-                    await persist_message("assistant", answer)
+                    # Persist assistant reply & update memory in background so TTS starts immediately.
+                    _spawn_bg(persist_message("assistant", answer))
 
                     # Background: rolling summary, long-term facts and
                     # semantic indexing (never blocks the voice turn).
@@ -347,11 +392,21 @@ async def voice(websocket: WebSocket):
                     # TTS
                     # ---------------------------------------------
 
-                    await tts.speak(
-                        answer,
-                        forward,
-                        language_code=reply_language,
-                    )
+                    try:
+                        tts_started = time.perf_counter()
+                        await tts.speak(
+                            answer,
+                            forward,
+                            language_code=reply_language,
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as tts_error:
+                        # Keep the already-sent text ai_response instead of
+                        # triggering turn_worker's error fallback.
+                        print("TTS speak failed:", repr(tts_error))
+                    
+                    print(f"[LATENCY] Total turn: "f"{time.perf_counter() - turn_started:.3f}s")
 
                     # ---------------------------------------------
                     # AUDIO SETTLE
@@ -388,16 +443,15 @@ async def voice(websocket: WebSocket):
                     raise
 
                 finally:
+                    metrics.total_ms = (time.perf_counter() - turn_started) * 1000.0
+                    metrics.log_json()
+                    reset_turn_metrics(metrics_token)
 
-                    with contextlib.suppress(
-                        Exception
-                    ):
-
-                        await send_json({
-                            "type": "ai_done"
-                        })
-
+                    audio_playing.clear()
                     speaking.clear()
+
+                    with contextlib.suppress(Exception):
+                        await send_json({"type": "ai_done"})
 
             async def turn_worker():
 
@@ -405,7 +459,7 @@ async def voice(websocket: WebSocket):
 
                 while True:
 
-                    transcript, language = (
+                    transcript, language, stt_ms = (
                         await turn_queue.get()
                     )
 
@@ -418,6 +472,7 @@ async def voice(websocket: WebSocket):
                                 handle_turn(
                                     transcript,
                                     language,
+                                    stt_ms,
                                 )
                             )
                         )
@@ -509,11 +564,13 @@ async def voice(websocket: WebSocket):
                         raise error
 
             finally:
+                tts_warmup.cancel()
 
                 for task in tasks:
                     task.cancel()
 
                 await asyncio.gather(
+                    tts_warmup,
                     *tasks,
                     return_exceptions=True,
                 )

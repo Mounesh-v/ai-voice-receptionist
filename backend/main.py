@@ -12,6 +12,9 @@ for _stream_name in ("stdout", "stderr"):
         except Exception:
             pass
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -28,10 +31,80 @@ from database.redis import close_redis
 # For RAG API
 from api.documents import router as documents_router
 
+# Strong references for fire-and-forget warmup tasks (avoids GC).
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _spawn(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialize all clients and warm external connections once at startup."""
+    from config import GROQ_API_KEY, GROQ_MODEL, RAG_DEFAULT_BUSINESS_ID
+    from database.redis import get_redis_client
+    from services.embeddings import generate_embeddings
+    from services.memory import semantic
+    from services.orchestrator import _get_graph
+    from services.vector_store import init_vector_store, search_chunks
+
+    try:
+        await get_redis_client()
+    except Exception as error:
+        print("Redis warmup failed:", repr(error))
+
+    try:
+        _get_graph()
+    except Exception as error:
+        print("Graph warmup failed:", repr(error))
+
+    def _warm_vector_stores():
+        init_vector_store()
+        try:
+            semantic._ensure_collection()
+        except Exception as error:
+            print("Memory collection warmup failed:", repr(error))
+        try:
+            vec = generate_embeddings(["warmup"])[0]
+            if RAG_DEFAULT_BUSINESS_ID:
+                search_chunks(vec, RAG_DEFAULT_BUSINESS_ID, limit=1)
+        except Exception as error:
+            print("Embedding/Qdrant warmup skipped:", repr(error))
+
+    async def _warm_groq():
+        if not GROQ_API_KEY:
+            return
+        try:
+            from langchain_groq import ChatGroq
+            warm_llm = ChatGroq(
+                model=GROQ_MODEL,
+                api_key=GROQ_API_KEY,
+                temperature=0.0,
+                max_tokens=5,
+                request_timeout=5,
+                max_retries=0,
+            )
+            await warm_llm.ainvoke([("human", "hi")])
+        except Exception as error:
+            print("Groq warmup skipped:", repr(error))
+
+    # Run network-bound warmups concurrently in background so startup/health stays fast.
+    _spawn(asyncio.to_thread(_warm_vector_stores))
+    _spawn(_warm_groq())
+
+    yield
+
+    await close_redis()
+
+
 app = FastAPI(
     title="AI Voice Receptionist for Hospitals",
     description="Backend API with Voice Receptionist, Authentication, and RBAC",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -83,9 +156,6 @@ app.include_router(
     prefix="/api"
 )
 
-@app.on_event("shutdown")
-async def shutdown_event():
-    await close_redis()
 
 @app.get("/")
 def home():

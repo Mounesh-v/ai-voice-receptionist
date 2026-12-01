@@ -7,6 +7,7 @@ from config import (
     QDRANT_URL,
     QDRANT_API_KEY,
     QDRANT_COLLECTION_NAME,
+    QDRANT_CLIENT_TIMEOUT_SECONDS,
 )
 
 EMBEDDING_DIMENSIONS = 768
@@ -18,7 +19,7 @@ if QDRANT_ENABLED:
     client = QdrantClient(
         url=QDRANT_URL,
         api_key=QDRANT_API_KEY,
-        timeout=30,
+        timeout=QDRANT_CLIENT_TIMEOUT_SECONDS,
     )
 
 
@@ -95,11 +96,13 @@ def initialize_collection() -> None:
         print(f"Qdrant is unavailable; continuing without vector storage: {exc}")
 
 
-try:
-    initialize_collection()
-    initialize_payload_indexes()
-except Exception as exc:
-    print(f"Qdrant initialization failed; continuing without vector store: {exc}")
+def init_vector_store() -> None:
+    """Initialize Qdrant collection and payload indexes (called at app startup)."""
+    try:
+        initialize_collection()
+        initialize_payload_indexes()
+    except Exception as exc:
+        print(f"Qdrant initialization failed; continuing without vector store: {exc}")
 
 
 def store_chunks(

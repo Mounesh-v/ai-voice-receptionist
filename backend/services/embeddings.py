@@ -18,7 +18,7 @@ def get_genai_client():
             api_key=GEMINI_API_KEY,
             # Hard cap per request so a dead DNS route can never stall
             # a live voice turn for more than a few seconds.
-            http_options=types.HttpOptions(timeout=5000),
+            http_options=types.HttpOptions(timeout=1500),
         )
     return client
 

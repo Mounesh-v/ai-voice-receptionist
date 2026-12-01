@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -32,8 +33,12 @@ from langgraph.graph import END, START, StateGraph
 from config import (
     MEMORY_CONTEXT_TOKEN_BUDGET,
     MEMORY_ENABLED,
+    MEMORY_MONGO_TIMEOUT_MS,
     MEMORY_RECENT_MESSAGES,
+    MEMORY_SEARCH_TIMEOUT_MS,
+    QDRANT_SEARCH_TIMEOUT_MS,
     RAG_DEFAULT_BUSINESS_ID,
+    RAG_EMBEDDING_TIMEOUT_MS,
 )
 from services.appointment_agent import (
     get_appointment_state,
@@ -44,6 +49,12 @@ from services.conversation_memory import get_conversation_history
 from services.memory import semantic as semantic_memory
 from services.memory.context_builder import build_context
 from services.memory.stores import get_user_facts, get_user_summary
+from services.perf_metrics import (
+    add_metric,
+    get_turn_metrics,
+    reset_turn_metrics,
+    start_turn_metrics,
+)
 from services.rag import retrieve_business_context
 
 logger = logging.getLogger(__name__)
@@ -218,6 +229,7 @@ async def load_memory(state: TurnState) -> dict:
     # Short-term: checkpointer state if present, else seed from Mongo.
     prior = state.get("messages") or []
     if not prior:
+        t_hist = time.perf_counter()
         try:
             rows = await asyncio.to_thread(
                 get_conversation_history,
@@ -237,6 +249,8 @@ async def load_memory(state: TurnState) -> dict:
         except Exception as error:
             logger.warning("memory seed failed: %r", error)
             prior = []
+        finally:
+            add_metric("mongo_ms", (time.perf_counter() - t_hist) * 1000.0)
 
     history = [dict(m) for m in prior]
 
@@ -252,36 +266,68 @@ async def load_memory(state: TurnState) -> dict:
     if len(history) > MEMORY_RECENT_MESSAGES:
         history = history[-MEMORY_RECENT_MESSAGES:]
 
-    # Rolling summary + long-term facts (cross-session, keyed by user).
-    try:
-        summary = await asyncio.to_thread(get_user_summary, user_id)
-    except Exception as error:
-        logger.warning("summary load failed: %r", error)
-        summary = ""
+    # Rolling summary + long-term facts + optional semantic retrieval.
+    # Run these independent I/O operations concurrently so the LLM is not
+    # blocked on optional memory.  Each has its own timeout so a slow/unreachable
+    # source cannot stall the turn.
+    memory_tasks: list[tuple[str, asyncio.Task]] = []
 
-    try:
-        facts = await asyncio.to_thread(get_user_facts, user_id)
-    except Exception as error:
-        logger.warning("facts load failed: %r", error)
-        facts = []
+    if MEMORY_ENABLED:
+        mongo_timeout = MEMORY_MONGO_TIMEOUT_MS / 1000.0
+        # Summary (cross-session, keyed by user).
+        summary_task = asyncio.create_task(asyncio.wait_for(
+            asyncio.to_thread(get_user_summary, user_id),
+            timeout=mongo_timeout,
+        ))
+        memory_tasks.append(("summary", summary_task))
+
+        # Long-term facts (cross-session, keyed by user).
+        facts_task = asyncio.create_task(asyncio.wait_for(
+            asyncio.to_thread(get_user_facts, user_id),
+            timeout=mongo_timeout,
+        ))
+        memory_tasks.append(("facts", facts_task))
 
     # Optional semantic retrieval over this user's past exchanges.
     # Hard-capped: a slow/unreachable Qdrant or Gemini must never stall
     # the live turn - on timeout the turn proceeds without snippets.
+    # Exact social messages ("Hello", "Thanks", ...) never benefit from
+    # recall, so skip the network round-trip entirely for them.
     snippets: list[str] = []
-    if transcript:
+    if transcript and not _is_simple_social_message(transcript):
+        semantic_task = asyncio.create_task(asyncio.wait_for(
+            asyncio.to_thread(semantic_memory.search_relevant, user_id, transcript),
+            timeout=MEMORY_SEARCH_TIMEOUT_MS / 1000.0,
+        ))
+        memory_tasks.append(("semantic", semantic_task))
+
+    # Await all started tasks concurrently, capturing exceptions per‑task.
+    results: dict[str, Any] = {}
+    t_mem_start = time.perf_counter()
+    for name, task in memory_tasks:
+        t_one = time.perf_counter()
         try:
-            snippets = await asyncio.wait_for(
-                asyncio.to_thread(
-                    semantic_memory.search_relevant,
-                    user_id,
-                    transcript,
-                ),
-                timeout=2.5,
-            )
-        except Exception as error:
-            logger.warning("semantic search failed: %r", error)
-            snippets = []
+            results[name] = await task
+            elapsed = (time.perf_counter() - t_one) * 1000.0
+            if name in ("summary", "facts"):
+                add_metric("mongo_ms", elapsed)
+            elif name == "semantic":
+                add_metric("memory_search_ms", (time.perf_counter() - t_mem_start) * 1000.0)
+        except Exception as error:  # noqa: BLE001
+            elapsed = (time.perf_counter() - t_one) * 1000.0
+            if name == "semantic":
+                add_metric("memory_search_ms", (time.perf_counter() - t_mem_start) * 1000.0)
+                m = get_turn_metrics()
+                if m is not None and isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+                    m.memory_search_timed_out = True
+            elif name in ("summary", "facts"):
+                add_metric("mongo_ms", elapsed)
+            logger.warning("%s search failed: %r", name, error)
+            results[name] = [] if name != "summary" else ""
+
+    snippets = results.get("semantic", []) or []
+    summary = results.get("summary", "") or ""
+    facts = results.get("facts", []) or []
 
     return {
         "messages": history,
@@ -300,47 +346,98 @@ from services.intent_router import analyze_user_intent
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
 
+
+def _is_simple_social_message(text: str) -> bool:
+    """Only match exact, unambiguous social messages."""
+    cleaned = " ".join(
+        text.lower().strip().rstrip(".,!?").split()
+    )
+
+    social_messages = {
+        "hello", "hi", "hey",
+        "good morning", "good afternoon", "good evening",
+        "thanks", "thank you",
+        "bye", "goodbye",
+        "namaste", "नमस्ते", "ನಮಸ್ಕಾರ", "నమస్కారం",
+        "ಹಲೋ", "హలో",
+    }
+
+    return cleaned in social_messages
+
+
 async def decide_route(state: TurnState) -> dict:
-    """Intelligent NLP Intent & Entity Router via Groq LLM with context & fallback."""
+    """Route requests while avoiding unnecessary intent LLM calls."""
+
+    t_intent0 = time.perf_counter()
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
     history = state.get("messages") or []
 
-    existing_appointment = await get_appointment_state(conversation_id)
+    # Check existing workflow state first - run appointment and pending
+    # reads concurrently since they are independent.
+    t_redis0 = time.perf_counter()
+    appointment_task = asyncio.create_task(get_appointment_state(conversation_id))
+    pending_task = asyncio.create_task(get_pending_action(conversation_id)) if conversation_id else None
+
+    appointment_result = await appointment_task
+    pending_result = await pending_task if pending_task is not None else None
+    add_metric("redis_ms", (time.perf_counter() - t_redis0) * 1000.0)
+
+    existing_appointment = appointment_result
     appointment_active = (
         existing_appointment is not None
         and existing_appointment.stage in APPOINTMENT_ACTIVE_STAGES
     )
 
-    pending_crud = await get_pending_action(conversation_id) if conversation_id else None
+    pending_crud = pending_result
 
-    # Current date in India for resolving relative date references ("tomorrow", "next Monday")
+    # Existing appointment/CRUD workflows take priority.
+    if pending_crud or appointment_active:
+        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+        return {
+            "route": "crud",
+            "clarification_question": "",
+        }
+
+    # Avoid Groq intent analysis for exact social messages.
+    if _is_simple_social_message(transcript):
+        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+        return {
+            "route": "conversational",
+            "clarification_question": "",
+        }
+
     current_date = datetime.now(INDIA_TZ).date().isoformat()
+
+    m = get_turn_metrics()
+    if m is not None:
+        m.intent_llm_used = True
 
     intent_result = await analyze_user_intent(
         transcript=transcript,
         current_date=current_date,
         history=history,
         pending_action=pending_crud,
+        facts=state.get("facts") or [],
     )
+    add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
 
-    # If pending confirmation or active appointment state exists, prioritize CRUD
-    if pending_crud or appointment_active:
-        return {
-            "route": "crud",
-            "clarification_question": "",
-        }
-
-    if intent_result.needs_clarification and intent_result.clarification_question:
+    if (
+        intent_result.needs_clarification
+        and intent_result.clarification_question
+    ):
         return {
             "route": "conversational",
-            "clarification_question": intent_result.clarification_question,
+            "clarification_question": (
+                intent_result.clarification_question
+            ),
         }
 
     return {
         "route": intent_result.route,
         "clarification_question": "",
     }
+
 
 
 async def conversational_node(state: TurnState) -> dict:
@@ -351,12 +448,25 @@ async def conversational_node(state: TurnState) -> dict:
     if clarification:
         answer = clarification
     else:
+        # build_context only runs on the rag path; assemble the memory
+        # block here so long-term facts/summary reach this LLM too.
+        memory_context = state.get("memory_context") or ""
+        if not memory_context and MEMORY_ENABLED:
+            memory_context = build_context(
+                summary=state.get("summary") or "",
+                facts=state.get("facts") or [],
+                semantic_snippets=state.get("semantic_snippets") or [],
+                messages=state.get("messages") or [],
+                rag_context="",
+                budget_tokens=MEMORY_CONTEXT_TOKEN_BUDGET,
+            )["memory_context"]
+
         # Standard polite conversational generation
         answer = await generate_response(
             transcript=transcript,
             business_id=None,
             history=state.get("messages") or None,
-            memory_context=state.get("memory_context") or None,
+            memory_context=memory_context or None,
         )
 
     return {
@@ -402,6 +512,7 @@ async def crud_node(state: TurnState) -> dict:
         user_role=state.get("user_role") or "patient",
         conversation_id=str(state.get("conversation_id") or ""),
         history=state.get("messages") or [],
+        facts=state.get("facts") or [],
     )
 
     return {
@@ -421,13 +532,14 @@ async def retrieve_rag(state: TurnState) -> dict:
     """
     transcript = state.get("transcript") or ""
 
+    rag_timeout = (RAG_EMBEDDING_TIMEOUT_MS + QDRANT_SEARCH_TIMEOUT_MS + 100) / 1000.0
     try:
         rag_context = await asyncio.wait_for(
             retrieve_business_context(
                 question=transcript,
                 business_id=RAG_DEFAULT_BUSINESS_ID,
             ),
-            timeout=5.0,
+            timeout=rag_timeout,
         )
     except Exception as error:
         logger.warning("RAG retrieval failed: %r", error)
@@ -493,6 +605,7 @@ async def generate_node(state: TurnState) -> dict:
         business_id=RAG_DEFAULT_BUSINESS_ID,
         history=history or None,
         memory_context=memory_context or None,
+        retrieved_context=state.get("rag_context") or "",
     )
 
     return {
@@ -533,6 +646,7 @@ def _get_checkpointer():
             raise RuntimeError("MongoDB client unavailable")
 
         _checkpointer = MongoDBSaver(client, db_name=MONGO_DB_NAME)
+        _wrap_checkpointer_metrics(_checkpointer)
         print(
             "LangGraph MongoDB checkpointer ready "
             f"(db={MONGO_DB_NAME})."
@@ -546,6 +660,49 @@ def _get_checkpointer():
         )
 
     return _checkpointer
+
+
+def _wrap_checkpointer_metrics(cp: Any) -> None:
+    """Wrap checkpointer load/save methods to record checkpoint_load_ms / checkpoint_save_ms."""
+    for method_name, metric_name in (
+        ("get_tuple", "checkpoint_load_ms"),
+        ("put", "checkpoint_save_ms"),
+        ("put_writes", "checkpoint_save_ms"),
+    ):
+        orig = getattr(cp, method_name, None)
+        if orig is None:
+            continue
+
+        def _make_sync(fn, m_name):
+            def _wrapped(*args, **kwargs):
+                t0 = time.perf_counter()
+                try:
+                    return fn(*args, **kwargs)
+                finally:
+                    add_metric(m_name, (time.perf_counter() - t0) * 1000.0)
+            return _wrapped
+
+        setattr(cp, method_name, _make_sync(orig, metric_name))
+
+    for method_name, metric_name in (
+        ("aget_tuple", "checkpoint_load_ms"),
+        ("aput", "checkpoint_save_ms"),
+        ("aput_writes", "checkpoint_save_ms"),
+    ):
+        orig = getattr(cp, method_name, None)
+        if orig is None:
+            continue
+
+        def _make_async(fn, m_name):
+            async def _wrapped(*args, **kwargs):
+                t0 = time.perf_counter()
+                try:
+                    return await fn(*args, **kwargs)
+                finally:
+                    add_metric(m_name, (time.perf_counter() - t0) * 1000.0)
+            return _wrapped
+
+        setattr(cp, method_name, _make_async(orig, metric_name))
 
 
 def _get_graph():
@@ -612,26 +769,39 @@ async def run_turn(
     are what the voice layer needs to send + speak. Raises on failure
     so the existing turn_worker fallback path is used.
     """
-    graph = _get_graph()
+    own_token = None
+    metrics = get_turn_metrics()
+    if metrics is None:
+        metrics, own_token = start_turn_metrics(conversation_id=str(conversation_id))
 
-    initial: TurnState = {
-        "user_id": str(user_id),
-        "user_role": str(user_role or "patient"),
-        "conversation_id": str(conversation_id),
-        "language": language or DEFAULT_LANGUAGE,
-        "language_name": language_name or "",
-        "transcript": transcript,
-        "user_name": user_name or "",
-        "user_email": user_email or "",
-    }
+    try:
+        graph = _get_graph()
 
-    final_state = await graph.ainvoke(
-        initial,
-        config={
-            "configurable": {
-                "thread_id": str(conversation_id),
-            }
-        },
-    )
+        initial: TurnState = {
+            "user_id": str(user_id),
+            "user_role": str(user_role or "patient"),
+            "conversation_id": str(conversation_id),
+            "language": language or DEFAULT_LANGUAGE,
+            "language_name": language_name or "",
+            "transcript": transcript,
+            "user_name": user_name or "",
+            "user_email": user_email or "",
+        }
 
-    return final_state or {}
+        final_state = await graph.ainvoke(
+            initial,
+            config={
+                "configurable": {
+                    "thread_id": str(conversation_id),
+                }
+            },
+        )
+        if final_state:
+            metrics.route = str(final_state.get("route") or "")
+
+        return final_state or {}
+    finally:
+        if own_token is not None:
+            metrics.total_ms = (time.perf_counter() - metrics.turn_started) * 1000.0
+            metrics.log_json()
+            reset_turn_metrics(own_token)

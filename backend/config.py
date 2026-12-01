@@ -43,7 +43,7 @@ QDRANT_ENABLED = bool(QDRANT_URL and QDRANT_API_KEY)
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
-SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "shubh")
+SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "neha")
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -106,3 +106,12 @@ QDRANT_MEMORY_COLLECTION_NAME = os.getenv(
     "QDRANT_MEMORY_COLLECTION_NAME",
     "conversation_memories",
 ).strip()
+
+# ---------------------------------------------------------------
+# Hard timeouts for optional external calls (milliseconds)
+# ---------------------------------------------------------------
+MEMORY_SEARCH_TIMEOUT_MS = int(os.getenv("MEMORY_SEARCH_TIMEOUT_MS", "600"))
+MEMORY_MONGO_TIMEOUT_MS = int(os.getenv("MEMORY_MONGO_TIMEOUT_MS", "600"))
+RAG_EMBEDDING_TIMEOUT_MS = int(os.getenv("RAG_EMBEDDING_TIMEOUT_MS", "800"))
+QDRANT_SEARCH_TIMEOUT_MS = int(os.getenv("QDRANT_SEARCH_TIMEOUT_MS", "600"))
+QDRANT_CLIENT_TIMEOUT_SECONDS = float(os.getenv("QDRANT_CLIENT_TIMEOUT_SECONDS", "2.0"))

@@ -9,12 +9,13 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from config import SESSION_COOKIE_NAME
 from database.redis import get_session
 from services.memory.updater import schedule_memory_update
-from services.orchestrator import run_turn
+from services.orchestrator import run_turn_stream
 from services.perf_metrics import (
     add_metric,
     reset_turn_metrics,
     start_turn_metrics,
 )
+from services.sentence_buffer import SentenceBuffer
 from services.speech_to_text import SarvamSTT
 from services.text_to_speech import (
     SAMPLE_RATE,
@@ -320,61 +321,117 @@ async def voice(websocket: WebSocket):
                 state = {
                     "started_at": None,
                     "bytes": 0,
+                    "tts_started": None,
                 }
-
-                async def forward(chunk: bytes):
-                    if state["started_at"] is None:
-                        now_perf = time.perf_counter()
-                        state["started_at"] = time.monotonic()
-                        audio_playing.set()
-                        metrics.ttfa_ms = (now_perf - turn_started) * 1000.0
-                        if tts_started is not None:
-                            metrics.tts_first_audio_ms = (now_perf - tts_started) * 1000.0
-
-                        print(
-                            f"[LATENCY] First TTS audio: "
-                            f"{now_perf - turn_started:.3f}s"
-                        )
-
-                    state["bytes"] += len(chunk)
-                    await websocket.send_bytes(chunk)
                 caller_language = speakable_language(language)
 
-                try:
+                # Pipeline queues: LLM -> text_queue -> TTS -> audio_queue -> WS sender.
+                # Single consumer per queue guarantees strict chunk ordering.
+                text_queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+                audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
-                    await send_json({
-                        "type": "ai_thinking"
-                    })
-                    llm_started = time.perf_counter()
-                    # ---------------------------------------------
-                    # ANSWER (LangGraph orchestrator: memory,
-                    # routing, RAG / appointment tools, LLM)
-                    # ---------------------------------------------
-                    result = await run_turn(
+                generated_parts: list[str] = []
+                spoken_chunks: list[str] = []
+                reply_lang_holder = [caller_language]
+                final_answer_holder = [""]
+                persisted_flag = [False]
+
+                async def _enqueue_audio(chunk: bytes):
+                    await audio_queue.put(chunk)
+
+                async def _llm_producer():
+                    buf = SentenceBuffer(first_chunk_words=7)
+                    async for ev in run_turn_stream(
                         user_id=current_user["user_id"],
                         conversation_id=conversation_id,
                         language=caller_language,
-                        language_name=LANGUAGE_NAMES.get(
-                            caller_language,
-                            "English",
-                        ),
+                        language_name=LANGUAGE_NAMES.get(caller_language, "English"),
                         transcript=transcript,
                         user_name=current_user.get("name") or "",
                         user_email=current_user.get("email") or "",
                         user_role=current_user.get("role") or "patient",
-                    )
+                    ):
+                        if ev["type"] == "token":
+                            delta = ev["delta"]
+                            generated_parts.append(delta)
+                            await send_json({
+                                "type": "text_delta",
+                                "delta": delta,
+                            })
+                            for ready in buf.push(delta):
+                                await text_queue.put((ready, reply_lang_holder[0]))
+                        elif ev["type"] == "final":
+                            reply_lang_holder[0] = ev.get("reply_language") or caller_language
+                            final_answer_holder[0] = ev.get("response") or "".join(generated_parts)
+                            tail = buf.flush()
+                            if tail:
+                                await text_queue.put((tail, reply_lang_holder[0]))
 
-                    print(f"[LATENCY] Orchestration total: "f"{time.perf_counter() - llm_started:.3f}s")
-                    answer = result.get("response") or ""
-                    reply_language = (
-                        result.get("reply_language") or caller_language
-                    )
+                async def _tts_worker():
+                    try:
+                        while True:
+                            item = await text_queue.get()
+                            if item is None:
+                                break
+                            piece, lang_code = item
+                            spoken_chunks.append(piece)
+                            if state["tts_started"] is None:
+                                state["tts_started"] = time.perf_counter()
+                            try:
+                                await tts.speak_chunk(
+                                    piece,
+                                    _enqueue_audio,
+                                    language_code=lang_code,
+                                )
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception as tts_error:
+                                print("TTS speak_chunk failed:", repr(tts_error))
+                    finally:
+                        with contextlib.suppress(Exception):
+                            await audio_queue.put(None)
 
-                    # Persist assistant reply & update memory in background so TTS starts immediately.
+                async def _audio_sender():
+                    while True:
+                        chunk = await audio_queue.get()
+                        if chunk is None:
+                            break
+                        if state["started_at"] is None:
+                            now_perf = time.perf_counter()
+                            state["started_at"] = time.monotonic()
+                            audio_playing.set()
+                            metrics.ttfa_ms = (now_perf - turn_started) * 1000.0
+                            if state["tts_started"] is not None:
+                                metrics.tts_first_audio_ms = (now_perf - state["tts_started"]) * 1000.0
+                            print(
+                                f"[LATENCY] First TTS audio: "
+                                f"{now_perf - turn_started:.3f}s"
+                            )
+                        state["bytes"] += len(chunk)
+                        await websocket.send_bytes(chunk)
+
+                llm_task = None
+                tts_task = None
+                sender_task = None
+
+                try:
+                    await send_json({"type": "ai_thinking"})
+                    llm_started = time.perf_counter()
+
+                    sender_task = asyncio.create_task(_audio_sender())
+                    tts_task = asyncio.create_task(_tts_worker())
+                    llm_task = asyncio.create_task(_llm_producer())
+
+                    await llm_task
+                    await text_queue.put(None)
+
+                    answer = final_answer_holder[0] or "".join(generated_parts)
+                    reply_language = reply_lang_holder[0]
+
+                    print(f"[LATENCY] Orchestration total: {time.perf_counter() - llm_started:.3f}s")
+
+                    persisted_flag[0] = True
                     _spawn_bg(persist_message("assistant", answer))
-
-                    # Background: rolling summary, long-term facts and
-                    # semantic indexing (never blocks the voice turn).
                     schedule_memory_update(
                         str(current_user["user_id"]),
                         conversation_id,
@@ -388,58 +445,35 @@ async def voice(websocket: WebSocket):
                         "language": reply_language,
                     })
 
-                    # ---------------------------------------------
-                    # TTS
-                    # ---------------------------------------------
+                    await tts_task
+                    await sender_task
 
-                    try:
-                        tts_started = time.perf_counter()
-                        await tts.speak(
-                            answer,
-                            forward,
-                            language_code=reply_language,
-                        )
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as tts_error:
-                        # Keep the already-sent text ai_response instead of
-                        # triggering turn_worker's error fallback.
-                        print("TTS speak failed:", repr(tts_error))
-                    
-                    print(f"[LATENCY] Total turn: "f"{time.perf_counter() - turn_started:.3f}s")
-
-                    # ---------------------------------------------
-                    # AUDIO SETTLE
-                    # ---------------------------------------------
+                    print(f"[LATENCY] Total turn: {time.perf_counter() - turn_started:.3f}s")
 
                     if state["started_at"] is not None:
-
-                        audio_seconds = (
-                            state["bytes"]
-                            / (SAMPLE_RATE * 2)
-                        )
-
-                        elapsed = (
-                            time.monotonic()
-                            - state["started_at"]
-                        )
-
+                        audio_seconds = state["bytes"] / (SAMPLE_RATE * 2)
+                        elapsed = time.monotonic() - state["started_at"]
                         await asyncio.sleep(
-                            max(
-                                0.0,
-                                audio_seconds - elapsed,
-                            )
-                            + SETTLE_SECONDS
+                            max(0.0, audio_seconds - elapsed) + SETTLE_SECONDS
                         )
 
                 except asyncio.CancelledError:
-
-                    print(
-                        "Current AI response cancelled"
+                    for t in (llm_task, tts_task, sender_task):
+                        if t is not None and not t.done():
+                            t.cancel()
+                    for q in (text_queue, audio_queue):
+                        while not q.empty():
+                            with contextlib.suppress(asyncio.QueueEmpty):
+                                q.get_nowait()
+                    await asyncio.gather(
+                        *(t for t in (llm_task, tts_task, sender_task) if t is not None),
+                        return_exceptions=True,
                     )
-
-                    # Important:
-                    # do NOT treat cancellation as an error.
+                    if not persisted_flag[0]:
+                        partial = " ".join(spoken_chunks).strip() or "".join(generated_parts).strip()
+                        if partial:
+                            _spawn_bg(persist_message("assistant", f"{partial} [interrupted]"))
+                    print("Current AI response cancelled")
                     raise
 
                 finally:

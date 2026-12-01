@@ -81,6 +81,8 @@ class StreamingSpeech:
         self._manager = None
         self._connection = None
         self._connected_language = None
+        # Serializes warmup() vs speak() so both cannot open at once.
+        self._open_lock = asyncio.Lock()
 
     async def __aenter__(self):
         return self
@@ -114,14 +116,22 @@ class StreamingSpeech:
         self._connected_language = language_code
 
     async def _ensure_open(self, language_code: str):
-        if (
-            self._connection is not None
-            and self._connected_language != language_code
-        ):
-            await self.close()
+        async with self._open_lock:
+            if (
+                self._connection is not None
+                and self._connected_language != language_code
+            ):
+                await self.close()
 
-        if self._connection is None:
-            await self._open(language_code)
+            if self._connection is None:
+                await self._open(language_code)
+
+    async def warmup(self, language_code: str | None = None) -> None:
+        """Pre-open the TTS socket so the first reply does not pay
+        connect + configure on the critical path."""
+        await self._ensure_open(
+            language_code or self.language_code or DEFAULT_LANGUAGE
+        )
 
     async def _reset(self):
         await self.close()
@@ -173,9 +183,44 @@ class StreamingSpeech:
 
         await self._stream(text, guarded, language)
 
+    async def speak_chunk(
+        self,
+        text: str,
+        on_chunk,
+        language_code: str | None = None,
+    ) -> None:
+        """Stream a single pre-segmented sentence/clause over the open TTS socket."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        language = language_code or self.language_code or DEFAULT_LANGUAGE
+        forwarded = False
+
+        async def guarded(chunk: bytes):
+            nonlocal forwarded
+            forwarded = True
+            await on_chunk(chunk)
+
+        try:
+            await self._stream_pieces([clean], guarded, language)
+            return
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await asyncio.shield(self._reset())
+            raise
+        except Exception as exc:
+            print(f"TTS chunk error: {exc!r}")
+            await self._reset()
+            if forwarded:
+                raise
+
+        await self._stream_pieces([clean], guarded, language)
+
     async def _stream(self, text: str, on_chunk, language: str) -> None:
         pieces = _split_text(text)
+        await self._stream_pieces(pieces, on_chunk, language)
 
+    async def _stream_pieces(self, pieces: list[str], on_chunk, language: str) -> None:
         # Nothing to say: never flush an empty buffer, it would just
         # sit until the timeout.
         if not pieces:

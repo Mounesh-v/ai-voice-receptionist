@@ -1,9 +1,10 @@
+from collections.abc import AsyncIterator
 import time
 from langchain_groq import ChatGroq
 from langchain_core.messages import convert_to_messages
 
 from config import CHAT_MAX_TOKENS, GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
-from services.perf_metrics import record_llm_call
+from services.perf_metrics import get_turn_metrics, record_llm_call
 from services.rag import retrieve_business_context
 
 
@@ -127,21 +128,14 @@ HISTORY_INSTRUCTIONS = (
 )
 
 
-async def generate_response(
+async def _prepare_messages(
     transcript: str,
     business_id: str | None = None,
     *,
     history: list[dict] | None = None,
     memory_context: str | None = None,
     retrieved_context: str | None = None,
-) -> str:
-    """Generate a receptionist reply.
-
-    ``history`` is a list of {"role": "user"|"assistant", "content": ...}
-    dicts (already trimmed to the token budget by the context builder).
-    ``memory_context`` is the assembled summary/facts/semantic block.
-    Both default to None so existing callers behave exactly as before.
-    """
+):
     context = ""
 
     if retrieved_context is not None:
@@ -202,11 +196,73 @@ async def generate_response(
             raw_messages.append(("ai", content))
 
     raw_messages.append(("human", human_message))
+    return convert_to_messages(raw_messages)
 
-    # convert_to_messages keeps content literal (no template parsing),
-    # so braces inside RAG context or history are safe.
+
+async def generate_response(
+    transcript: str,
+    business_id: str | None = None,
+    *,
+    history: list[dict] | None = None,
+    memory_context: str | None = None,
+    retrieved_context: str | None = None,
+) -> str:
+    """Generate a receptionist reply (non-streaming)."""
+    lc_messages = await _prepare_messages(
+        transcript,
+        business_id,
+        history=history,
+        memory_context=memory_context,
+        retrieved_context=retrieved_context,
+    )
+
     llm_t0 = time.perf_counter()
-    result = await llm.ainvoke(convert_to_messages(raw_messages))
+    result = await llm.ainvoke(lc_messages)
     record_llm_call((time.perf_counter() - llm_t0) * 1000.0, is_final_response=True)
 
     return result.content
+
+
+async def stream_response(
+    transcript: str,
+    business_id: str | None = None,
+    *,
+    history: list[dict] | None = None,
+    memory_context: str | None = None,
+    retrieved_context: str | None = None,
+) -> AsyncIterator[str]:
+    """Stream content tokens from Groq, excluding reasoning tokens."""
+    lc_messages = await _prepare_messages(
+        transcript,
+        business_id,
+        history=history,
+        memory_context=memory_context,
+        retrieved_context=retrieved_context,
+    )
+
+    llm_t0 = time.perf_counter()
+    first_tok_ms: float | None = None
+    first_content_ms: float | None = None
+
+    async for chunk in llm.astream(lc_messages):
+        now_ms = (time.perf_counter() - llm_t0) * 1000.0
+        if first_tok_ms is None:
+            first_tok_ms = now_ms
+        # Only yield actual speech content; reasoning_content in additional_kwargs is ignored.
+        content = chunk.content if isinstance(chunk.content, str) else ""
+        if content:
+            if first_content_ms is None:
+                first_content_ms = now_ms
+                m = get_turn_metrics()
+                if m is not None:
+                    m.llm_first_token_ms = first_tok_ms
+                    m.llm_first_content_token_ms = first_content_ms
+            yield content
+
+    total_ms = (time.perf_counter() - llm_t0) * 1000.0
+    record_llm_call(
+        total_ms,
+        first_token_ms=first_tok_ms,
+        first_content_ms=first_content_ms,
+        is_final_response=True,
+    )

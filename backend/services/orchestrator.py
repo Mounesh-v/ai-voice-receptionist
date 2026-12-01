@@ -45,7 +45,7 @@ from services.appointment_agent import (
     get_appointment_state,
     process_appointment_message,
 )
-from services.chat import generate_response
+from services.chat import generate_response, stream_response
 from services.conversation_memory import get_conversation_history
 from services.memory import semantic as semantic_memory
 from services.memory.context_builder import build_context
@@ -495,13 +495,16 @@ async def conversational_node(state: TurnState) -> dict:
                 budget_tokens=MEMORY_CONTEXT_TOKEN_BUDGET,
             )["memory_context"]
 
-        # Standard polite conversational generation
-        answer = await generate_response(
+        # Standard polite conversational generation (uses streaming so graph.astream emits tokens)
+        parts: list[str] = []
+        async for tok in stream_response(
             transcript=transcript,
             business_id=None,
             history=state.get("messages") or None,
             memory_context=memory_context or None,
-        )
+        ):
+            parts.append(tok)
+        answer = "".join(parts)
 
     return {
         "response": answer,
@@ -634,13 +637,16 @@ async def generate_node(state: TurnState) -> dict:
     memory_context = state.get("memory_context") or ""
     history = state.get("history") or []
 
-    answer = await generate_response(
+    parts: list[str] = []
+    async for tok in stream_response(
         prompted,
         business_id=RAG_DEFAULT_BUSINESS_ID,
         history=history or None,
         memory_context=memory_context or None,
         retrieved_context=state.get("rag_context") or "",
-    )
+    ):
+        parts.append(tok)
+    answer = "".join(parts)
 
     return {
         "response": answer,
@@ -785,6 +791,93 @@ def _get_graph():
 # ------------------------------------------------------------------
 # Public entry point
 # ------------------------------------------------------------------
+
+_STREAMABLE_ANSWER_NODES = frozenset({"conversational_node", "generate_node"})
+
+
+async def run_turn_stream(
+    *,
+    user_id: Any,
+    conversation_id: str,
+    language: str,
+    transcript: str,
+    language_name: str = "",
+    user_name: str = "",
+    user_email: str = "",
+    user_role: str = "patient",
+):
+    """Stream one turn through LangGraph using ``stream_mode=['messages', 'updates']``.
+
+    Yields:
+      - ``{"type": "token", "delta": str}`` for final-answer content tokens only
+        (router/tool/reasoning tokens are excluded).
+      - ``{"type": "final", "response": str, "reply_language": str, "route": str}``
+        once the answer node completes.
+    """
+    own_token = None
+    metrics = get_turn_metrics()
+    if metrics is None:
+        metrics, own_token = start_turn_metrics(conversation_id=str(conversation_id))
+
+    try:
+        graph = _get_graph()
+
+        initial: TurnState = {
+            "user_id": str(user_id),
+            "user_role": str(user_role or "patient"),
+            "conversation_id": str(conversation_id),
+            "language": language or DEFAULT_LANGUAGE,
+            "language_name": language_name or "",
+            "transcript": transcript,
+            "user_name": user_name or "",
+            "user_email": user_email or "",
+        }
+
+        route = ""
+        final_response = ""
+        reply_language = language or DEFAULT_LANGUAGE
+        streamed_any = False
+
+        async for mode, payload in graph.astream(
+            initial,
+            config={"configurable": {"thread_id": str(conversation_id)}},
+            stream_mode=["messages", "updates"],
+        ):
+            if mode == "messages":
+                msg_chunk, metadata = payload
+                node_name = (metadata or {}).get("langgraph_node", "")
+                if node_name not in _STREAMABLE_ANSWER_NODES:
+                    continue
+                content = getattr(msg_chunk, "content", None)
+                if isinstance(content, str) and content:
+                    streamed_any = True
+                    yield {"type": "token", "delta": content}
+            elif mode == "updates" and isinstance(payload, dict):
+                for node_name, node_out in payload.items():
+                    if not isinstance(node_out, dict):
+                        continue
+                    if "route" in node_out and node_out["route"]:
+                        route = str(node_out["route"])
+                    if "response" in node_out and node_out["response"] is not None:
+                        final_response = str(node_out["response"])
+                        reply_language = str(node_out.get("reply_language") or reply_language)
+                        if not streamed_any and final_response:
+                            # Non-streamed nodes (crud_node, appointment_node, canned clarification)
+                            yield {"type": "token", "delta": final_response}
+
+        metrics.route = route
+        yield {
+            "type": "final",
+            "response": final_response,
+            "reply_language": reply_language,
+            "route": route,
+        }
+    finally:
+        if own_token is not None:
+            metrics.total_ms = (time.perf_counter() - metrics.turn_started) * 1000.0
+            metrics.log_json()
+            reset_turn_metrics(own_token)
+
 
 async def run_turn(
     *,

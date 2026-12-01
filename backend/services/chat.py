@@ -4,7 +4,7 @@ from langchain_groq import ChatGroq
 from langchain_core.messages import convert_to_messages
 
 from config import CHAT_MAX_TOKENS, GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
-from services.perf_metrics import get_turn_metrics, record_llm_call
+from services.perf_metrics import get_turn_metrics, make_groq_async_client, record_llm_call
 from services.rag import retrieve_business_context
 
 
@@ -93,12 +93,15 @@ PERSONALITY:
 Be friendly, professional, calm, helpful, and concise. Sound like a human receptionist.
 """
 
+_CHAT_HTTP_CLIENT = make_groq_async_client()
+
 llm = ChatGroq(
     model=GROQ_MODEL,
     api_key=GROQ_API_KEY,
     temperature=0.3,
     max_tokens=CHAT_MAX_TOKENS,
     reasoning_effort=GROQ_REASONING_EFFORT,
+    http_async_client=_CHAT_HTTP_CLIENT,
     # Voice turns must fail fast instead of hanging on a dead route
     # (Groq SDK default timeout is 10 minutes).
     request_timeout=20,

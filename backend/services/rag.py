@@ -62,7 +62,9 @@ async def retrieve_business_context(
         logger.warning("RAG embedding timed out/failed: %r", exc)
         return ""
     finally:
-        add_metric("embedding_ms", (time.perf_counter() - t0) * 1000.0)
+        emb_ms = (time.perf_counter() - t0) * 1000.0
+        add_metric("rag_embedding_ms", emb_ms)
+        add_metric("embedding_ms", emb_ms)
 
     t1 = time.perf_counter()
     try:
@@ -74,7 +76,9 @@ async def retrieve_business_context(
         logger.warning("RAG Qdrant search timed out/failed: %r", exc)
         return ""
     finally:
-        add_metric("qdrant_search_ms", (time.perf_counter() - t1) * 1000.0)
+        qd_ms = (time.perf_counter() - t1) * 1000.0
+        add_metric("rag_qdrant_search_ms", qd_ms)
+        add_metric("qdrant_search_ms", qd_ms)
 
     if not results:
         return ""

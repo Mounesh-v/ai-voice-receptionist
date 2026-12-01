@@ -35,7 +35,7 @@ from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
 from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
-from services.perf_metrics import add_metric, record_llm_call
+from services.perf_metrics import add_metric, make_groq_async_client, record_llm_call
 
 logger = logging.getLogger(__name__)
 
@@ -649,6 +649,8 @@ def build_hospital_crud_tools(
 # Groq GPT-OSS-120B Tool-Calling Turn Runner
 # ---------------------------------------------------------------------------
 
+_CRUD_HTTP_CLIENT = make_groq_async_client()
+
 async def run_crud_agent_turn(
     transcript: str,
     *,
@@ -677,6 +679,7 @@ async def run_crud_agent_turn(
         temperature=0.2,
         max_tokens=300,
         reasoning_effort=GROQ_REASONING_EFFORT,
+        http_async_client=_CRUD_HTTP_CLIENT,
         request_timeout=20,
         max_retries=1,
     ).bind_tools(tools)
@@ -717,7 +720,11 @@ async def run_crud_agent_turn(
         messages.append(ai_msg)
 
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
-        record_llm_call(elapsed_ms, is_final_response=(not tool_calls))
+        record_llm_call(
+            elapsed_ms,
+            role="tool_loop" if tool_calls else "main",
+            is_final_response=(not tool_calls),
+        )
         if not tool_calls:
             return str(ai_msg.content or "").strip()
 

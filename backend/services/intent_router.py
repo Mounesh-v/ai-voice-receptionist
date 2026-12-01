@@ -20,7 +20,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 
 from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
-from services.perf_metrics import record_llm_call
+from services.perf_metrics import make_groq_async_client, record_llm_call
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +82,20 @@ class IntentAnalysisResult(BaseModel):
     )
 
 
+_INTENT_HTTP_CLIENT = None
+
+
 def _get_intent_llm():
+    global _INTENT_HTTP_CLIENT
+    if _INTENT_HTTP_CLIENT is None:
+        _INTENT_HTTP_CLIENT = make_groq_async_client()
     return ChatGroq(
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.0,
         max_tokens=256,
         reasoning_effort=GROQ_REASONING_EFFORT,
+        http_async_client=_INTENT_HTTP_CLIENT,
         request_timeout=15,
         max_retries=1,
     ).with_structured_output(IntentAnalysisResult)
@@ -173,7 +180,7 @@ async def analyze_user_intent(
         ])
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        record_llm_call(elapsed_ms, is_final_response=False)
+        record_llm_call(elapsed_ms, role="intent", is_final_response=False)
         print(
             f"[LATENCY] Intent analysis: "
             f"{elapsed_ms / 1000.0:.3f}s"

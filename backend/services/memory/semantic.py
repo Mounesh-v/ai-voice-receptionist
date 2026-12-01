@@ -25,6 +25,7 @@ from config import (
     QDRANT_MEMORY_COLLECTION_NAME,
 )
 from services.embeddings import EMBEDDING_DIMENSIONS, generate_embeddings
+from services.perf_metrics import add_metric
 from services.vector_store import client as qdrant_client
 
 logger = logging.getLogger(__name__)
@@ -178,8 +179,13 @@ def search_relevant(
         from qdrant_client import models
 
         top_k = limit or MEMORY_SEMANTIC_TOP_K
+        t_emb0 = time.perf_counter()
         vector = generate_embeddings([query])[0]
+        emb_ms = (time.perf_counter() - t_emb0) * 1000.0
+        add_metric("memory_embedding_ms", emb_ms)
+        add_metric("embedding_ms", emb_ms)
 
+        t_qd0 = time.perf_counter()
         result = qdrant_client.query_points(
             collection_name=QDRANT_MEMORY_COLLECTION_NAME,
             query=vector,
@@ -194,6 +200,9 @@ def search_relevant(
             limit=max(1, top_k),
             with_payload=True,
         )
+        qd_ms = (time.perf_counter() - t_qd0) * 1000.0
+        add_metric("memory_qdrant_search_ms", qd_ms)
+        add_metric("qdrant_search_ms", qd_ms)
 
         snippets: list[str] = []
         for point in result.points:

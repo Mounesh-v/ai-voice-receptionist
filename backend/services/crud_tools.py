@@ -54,6 +54,7 @@ _CRUD_SYSTEM_PROMPT = (
     "ask the user for explicit confirmation with the details before calling the tool with confirmed=True.\n"
     "- If the tool returns 'confirmation_required', politely ask the user to confirm the details.\n"
     "- If the user says 'yes', 'confirm', 'go ahead', call the tool with confirmed=True.\n"
+    "- If the caller asks about their name, allergies, or preferences they told you earlier in conversation history, answer from the conversation history and known facts.\n"
     "- Reply in 1-3 short spoken sentences. No markdown, lists, emojis, or URLs; write times and dates speakably."
 )
 

@@ -39,6 +39,7 @@ Your job:
      * Hospital facilities, departments, visiting hours, location, directions, policies, consultation fees, contact details, general hospital FAQs.
    - "conversational":
      * Greetings, thank you, goodbyes, chit-chat, ambiguous single words, or pure clarification without actionable queries.
+     * Recalling things the caller themselves shared in conversation (e.g., "What is my name?", "What am I allergic to?", "What did I just ask?"). Do NOT route those to "crud".
 
 4. Extract structured entities:
    - intent: One of [find_doctor, check_availability, book_appointment, reschedule_appointment, cancel_appointment, check_appointment_status, list_appointments, view_patient_profile, update_patient_profile, hospital_faq, greeting, farewell, confirmation, cancellation_intent, general_chat, clarification_needed]

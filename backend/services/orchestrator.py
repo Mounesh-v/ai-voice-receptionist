@@ -295,7 +295,12 @@ async def load_memory(state: TurnState) -> dict:
     # Exact social messages ("Hello", "Thanks", ...) never benefit from
     # recall, so skip the network round-trip entirely for them.
     snippets: list[str] = []
-    if transcript and not _is_simple_social_message(transcript):
+    if (
+        transcript
+        and semantic_memory.semantic_enabled()
+        and not _is_simple_social_message(transcript)
+        and _fast_route(transcript) != "crud"
+    ):
         semantic_task = asyncio.create_task(asyncio.wait_for(
             asyncio.to_thread(semantic_memory.search_relevant, user_id, transcript),
             timeout=MEMORY_SEARCH_TIMEOUT_MS / 1000.0,

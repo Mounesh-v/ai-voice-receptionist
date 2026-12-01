@@ -178,7 +178,7 @@ def search_chunks(
                 ]
             ),
             limit=limit,
-            with_payload=True,
+            with_payload=["text", "filename", "page"],
         )
     except Exception:
         return []

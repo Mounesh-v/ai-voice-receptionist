@@ -298,6 +298,7 @@ async def index_pdf(
             embeddings=embeddings,
             business_id=resolved_business_id,
         )
+        invalidate_rag_cache(business_id.strip())
 
         today = datetime.now(timezone.utc).date().isoformat()
         now_iso = datetime.now(timezone.utc).isoformat()

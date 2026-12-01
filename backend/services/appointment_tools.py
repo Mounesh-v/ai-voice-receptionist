@@ -125,29 +125,31 @@ def get_doctor_availability(
 
     slots_collection = db["booking_slots"]
 
-    slots = []
+    candidate_starts = []
     now = datetime.now(timezone.utc)
     cursor = local_start
 
     while cursor + timedelta(minutes=30) <= local_end:
-
         start = cursor.astimezone(timezone.utc)
-
-        # Skip past slots
         if start > now:
-
-            slot_id = f"{doctor_id}:{start.isoformat()}"
-
-            reserved = slots_collection.find_one(
-                {"_id": slot_id}
-            )
-
-            slots.append({
-                "start": start.isoformat(),
-                "available": reserved is None
-            })
-
+            candidate_starts.append(start)
         cursor += timedelta(minutes=30)
+
+    reserved_ids: set[str] = set()
+    if candidate_starts:
+        slot_ids = [f"{doctor_id}:{s.isoformat()}" for s in candidate_starts]
+        reserved_ids = {
+            doc["_id"]
+            for doc in slots_collection.find({"_id": {"$in": slot_ids}}, {"_id": 1})
+        }
+
+    slots = [
+        {
+            "start": start.isoformat(),
+            "available": f"{doctor_id}:{start.isoformat()}" not in reserved_ids,
+        }
+        for start in candidate_starts
+    ]
 
     return {
         "doctor_id": doctor_id,

@@ -75,13 +75,6 @@ export default function DashboardView({
               <Mic className="h-4 w-4" />
               <span>Talk to AI Receptionist</span>
             </button>
-            <button
-              onClick={() => onNavigate("book")}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
-            >
-              <Calendar className="h-4 w-4" />
-              <span>Book Appointment</span>
-            </button>
           </div>
         </div>
 
@@ -182,12 +175,6 @@ export default function DashboardView({
                 <p className="text-sm font-medium text-slate-600">
                   No upcoming appointments scheduled
                 </p>
-                <button
-                  onClick={() => onNavigate("book")}
-                  className="mt-3 text-xs font-bold text-blue-600 hover:underline"
-                >
-                  + Book an Appointment
-                </button>
               </div>
             )}
           </div>
@@ -281,16 +268,15 @@ export default function DashboardView({
           ].map((item, idx) => {
             const Icon = item.icon;
             return (
-              <button
+              <div
                 key={idx}
-                onClick={() => onNavigate("book")}
                 className="flex flex-col items-center rounded-xl border border-slate-100 p-4 text-center transition hover:border-blue-300 hover:shadow-xs group"
               >
                 <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${item.bg} ${item.color} transition-transform group-hover:scale-110`}>
                   <Icon className="h-6 w-6" />
                 </div>
                 <span className="mt-2 text-xs font-bold text-slate-800">{item.name}</span>
-              </button>
+              </div>
             );
           })}
         </div>

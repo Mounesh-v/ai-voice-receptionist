@@ -133,14 +133,6 @@ export default function MyAppointmentsView({
             View upcoming consultations, check your history, reschedule or cancel visits.
           </p>
         </div>
-
-        <button
-          onClick={onNavigateToBook}
-          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700"
-        >
-          <Calendar className="h-4 w-4" />
-          <span>+ New Appointment</span>
-        </button>
       </div>
 
       {/* Action feedback alert */}

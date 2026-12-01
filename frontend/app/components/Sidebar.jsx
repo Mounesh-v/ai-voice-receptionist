@@ -3,7 +3,6 @@
 import {
   LayoutDashboard,
   Mic,
-  CalendarPlus,
   CalendarCheck,
   User,
   Hospital,
@@ -22,7 +21,6 @@ export default function Sidebar({
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "receptionist", label: "AI Receptionist", icon: Mic, highlight: true },
-    { id: "book", label: "Book Appointment", icon: CalendarPlus },
     { id: "appointments", label: "My Appointments", icon: CalendarCheck },
     { id: "profile", label: "My Profile", icon: User },
     { id: "hospital", label: "Hospital Information", icon: Hospital },

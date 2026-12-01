@@ -10,7 +10,7 @@ import BookAppointmentView from "./components/BookAppointmentView";
 import MyAppointmentsView from "./components/MyAppointmentsView";
 import ProfileView from "./components/ProfileView";
 import HospitalInfoView from "./components/HospitalInfoView";
-import { Menu, Bell } from "lucide-react";
+import { Menu } from "lucide-react";
 import { apiRequest } from "../lib/api";
 
 export default function Home() {
@@ -61,6 +61,26 @@ export default function Home() {
       loadPortalData();
     }
   }, [loading, user, router, loadPortalData]);
+
+  // Re-fetch appointments/doctors when switching to Appointments or Dashboard,
+  // or when the browser tab regains focus, so changes from AI Receptionist appear without a page refresh.
+  useEffect(() => {
+    if (!user) return;
+    if (activeTab === "appointments" || activeTab === "dashboard") {
+      loadPortalData();
+    }
+  }, [activeTab, user, loadPortalData]);
+
+  useEffect(() => {
+    if (!user) return;
+    const handleFocus = () => {
+      if (activeTab === "appointments" || activeTab === "dashboard") {
+        loadPortalData();
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [activeTab, user, loadPortalData]);
 
   if (loading || !user) {
     return (
@@ -123,16 +143,8 @@ export default function Home() {
             </div>
           </div>
 
-          {/* User Status / Notification Menu */}
+          {/* User Status Menu */}
           <div className="flex items-center gap-4">
-            <button
-              aria-label="Notifications"
-              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-blue-600" />
-            </button>
-
             <button
               onClick={() => setActiveTab("profile")}
               className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 transition hover:bg-slate-100"

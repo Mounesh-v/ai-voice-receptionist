@@ -18,7 +18,7 @@ import sys
 import wave
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import services.speech_to_text as stt_module
 from services.speech_to_text import STT_SAMPLE_RATE, SarvamSTT

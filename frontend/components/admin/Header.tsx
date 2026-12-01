@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, LogOut, Menu, Search } from "lucide-react";
+import { LogOut, Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { getPageTitle } from "@/lib/navigation";
 import { useAuth } from "@/app/components/AuthProvider";
@@ -17,7 +17,6 @@ export function Header({ onOpenMenu }: HeaderProps) {
   const pageTitle = getPageTitle(pathname);
   const [searchText, setSearchText] = useState("");
   const [showSearchNotice, setShowSearchNotice] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   const displayName = user?.name || "Admin";
   const initials =
@@ -85,42 +84,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
         </label>
 
         <div className="ml-auto flex items-center gap-3 md:ml-0 md:gap-5">
-          <div className="relative">
-            <button
-              aria-expanded={isNotificationsOpen}
-              aria-haspopup="dialog"
-              aria-label="Notifications (demo)"
-              className="relative rounded-md p-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary"
-              onClick={() => setIsNotificationsOpen((open) => !open)}
-              type="button"
-            >
-              <Bell aria-hidden="true" size={20} />
-              <span className="absolute right-2 top-2 size-2 rounded-full bg-secondary ring-2 ring-card" />
-            </button>
-            {isNotificationsOpen && (
-              <div
-                aria-label="Demo notifications"
-                className="absolute right-0 top-full z-30 mt-2 w-72 rounded-md border border-border bg-card p-4 shadow-lg"
-                role="dialog"
-              >
-                <p className="text-sm font-semibold text-primary">
-                  Notifications
-                </p>
-                <p className="mt-2 text-xs leading-5 text-muted">
-                  Notification delivery is not connected. The indicator is sample UI only.
-                </p>
-                <button
-                  className="mt-3 h-8 rounded-md border border-border px-3 text-xs font-medium text-text transition-colors hover:bg-background"
-                  onClick={() => setIsNotificationsOpen(false)}
-                  type="button"
-                >
-                  Close
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2.5 border-l border-border pl-3 md:gap-3 md:pl-5">
+          <div className="flex items-center gap-2.5 md:gap-3">
             <div
               aria-label={`Admin profile: ${displayName}`}
               className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary/10 text-xs font-semibold text-secondary"

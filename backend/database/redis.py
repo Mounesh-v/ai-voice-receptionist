@@ -24,7 +24,9 @@ async def get_redis_client() -> aioredis.Redis:
         client = aioredis.from_url(
             REDIS_URL,
             decode_responses=True,
-            socket_connect_timeout=2.0,
+            # Fail fast to the FakeRedis fallback: the first voice turn
+            # must not sit behind a dead Redis connect timeout.
+            socket_connect_timeout=0.5,
             socket_timeout=2.0
         )
         # Verify connection

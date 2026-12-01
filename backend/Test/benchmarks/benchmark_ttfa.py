@@ -21,7 +21,7 @@ import uuid
 from contextlib import redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi.testclient import TestClient
 from main import app
@@ -256,6 +256,8 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
                                         await tts.speak(ai_text, _on_chunk, language_code=res.get("reply_language") or lang)
                                     except Exception as tts_exc:
                                         print(f"[BENCH] TTS failed for {item['name']}: {tts_exc!r}")
+                                except Exception as turn_exc:
+                                    print(f"[BENCH] Direct turn failed for {item['name']}: {turn_exc!r}")
                                 finally:
                                     metrics.total_ms = (_time.perf_counter() - t0) * 1000.0
                                     perf = metrics.to_dict()
@@ -276,8 +278,8 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
 
                     asyncio.run(_run_direct())
 
-        # Real-audio STT runs using Test/sample.wav (16kHz PCM16) if present.
-        sample_wav = Path(__file__).with_name("sample.wav")
+        # Real-audio STT runs using Test/Audio/sample.wav (16kHz PCM16) if present.
+        sample_wav = Path(__file__).resolve().parents[1] / "Audio" / "sample.wav"
         if stt_runs > 0 and sample_wav.exists():
             import wave
             with wave.open(str(sample_wav), "rb") as wf:

@@ -21,6 +21,7 @@ from services.failsafe import (
     should_offer_handoff,
 )
 from services.memory.updater import schedule_memory_update
+from services.booking_suggestions import get_booking_state
 from services.orchestrator import flush_conversation_checkpoint, run_turn_stream
 from services.prerecorded_audio import get_manifest_text, load_prerecorded_pcm
 from services.rate_limiter import RateLimitBusyError, SessionRateGuard, get_capacity_state
@@ -261,7 +262,36 @@ async def voice(websocket: WebSocket):
                                         })
 
                                         await persist_message("user", user_text)
-                                        await turn_queue.put((user_text, selected_language, 0.0, None))
+                                        await turn_queue.put((user_text, selected_language, 0.0, None, None))
+                                elif payload.get("type") == "select_option":
+                                    sugg_id = str(payload.get("suggestion_id") or "").strip()
+                                    opt_id = str(payload.get("option_id") or "").strip()
+                                    if sugg_id and opt_id:
+                                        await interrupt_ai()
+                                        b_state = await get_booking_state(conversation_id)
+                                        label = opt_id
+                                        if b_state and b_state.get("suggestion_id") == sugg_id:
+                                            matched = next(
+                                                (o for o in (b_state.get("offered_options") or []) if o.get("id") == opt_id),
+                                                None,
+                                            )
+                                            if matched:
+                                                label = matched.get("label") or opt_id
+                                        readable = f"Selected: {label}"
+                                        await send_json({
+                                            "type": "transcript",
+                                            "transcript": readable,
+                                            "is_final": True,
+                                            "language": selected_language,
+                                        })
+                                        await persist_message("user", readable)
+                                        await turn_queue.put((
+                                            readable,
+                                            selected_language,
+                                            0.0,
+                                            None,
+                                            {"suggestion_id": sugg_id, "option_id": opt_id},
+                                        ))
                                 elif payload.get("type") == "speech_start":
                                     if speech_started_at is None:
                                         speech_started_at = time.perf_counter()
@@ -325,7 +355,7 @@ async def voice(websocket: WebSocket):
                             HANDOFF_PROMPTS if should_offer_handoff(conversation_id) else EMPTY_STT_PROMPTS,
                             selected_language,
                         )
-                        await turn_queue.put(("", selected_language, None, canned))
+                        await turn_queue.put(("", selected_language, None, canned, None))
                         continue
 
                     if event_type == "transcript":
@@ -388,7 +418,7 @@ async def voice(websocket: WebSocket):
 
                         await persist_message("user", transcript)
                         await turn_queue.put(
-                            (transcript, language, stt_ms, canned_reply)
+                            (transcript, language, stt_ms, canned_reply, None)
                         )
 
                         continue
@@ -415,6 +445,7 @@ async def voice(websocket: WebSocket):
                 language: str,
                 stt_ms: float | None = None,
                 canned_reply: str | None = None,
+                selection: dict | None = None,
             ):
                 """
                 Generate AI response and stream TTS.
@@ -475,8 +506,13 @@ async def voice(websocket: WebSocket):
                         user_name=current_user.get("name") or "",
                         user_email=current_user.get("email") or "",
                         user_role=current_user.get("role") or "patient",
+                        selection=selection,
                     ):
-                        if ev["type"] == "token":
+                        if ev["type"] == "ui_event":
+                            uev = dict(ev["event"])
+                            uev["turn_id"] = turn_id
+                            _spawn_bg(send_json(uev))
+                        elif ev["type"] == "token":
                             delta = ev["delta"]
                             generated_parts.append(delta)
                             await send_json({
@@ -680,7 +716,7 @@ async def voice(websocket: WebSocket):
 
                 while True:
 
-                    transcript, language, stt_ms, canned_reply = (
+                    transcript, language, stt_ms, canned_reply, selection = (
                         await turn_queue.get()
                     )
 
@@ -714,6 +750,7 @@ async def voice(websocket: WebSocket):
                                     language,
                                     stt_ms,
                                     canned_reply,
+                                    selection,
                                 )
                             )
                         )

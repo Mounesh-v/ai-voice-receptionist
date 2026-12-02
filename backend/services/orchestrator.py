@@ -136,6 +136,9 @@ class TurnState(TypedDict, total=False):
     memory_context: str
     history: list[dict]
     clarification_question: str
+    selection: Optional[dict[str, str]]
+    resume_booking_line: str
+    ui_events: list[dict]
     # Outputs
     response: str
     reply_language: str
@@ -367,6 +370,14 @@ import random
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from services.booking_suggestions import (
+    _DOCTOR_INFO_RE,
+    format_resume_line,
+    get_booking_state,
+    handle_booking_suggestion_turn,
+    is_mid_booking_info_question,
+    rebuild_suggestions_event,
+)
 from services.crud_tools import (
     detect_crud_sub_intent,
     get_pending_action,
@@ -502,15 +513,21 @@ async def decide_route(state: TurnState) -> dict:
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
 
-    # Check existing workflow state first - run appointment and pending
-    # reads concurrently since they are independent.
+    # Check existing workflow state first - run appointment, pending, and
+    # booking_state reads concurrently since they are independent.
     t_redis0 = time.perf_counter()
     appointment_task = asyncio.create_task(get_appointment_state(conversation_id))
     pending_task = asyncio.create_task(get_pending_action(conversation_id)) if conversation_id else None
+    booking_task = asyncio.create_task(get_booking_state(conversation_id)) if conversation_id else None
 
     appointment_result = await appointment_task
     pending_result = await pending_task if pending_task is not None else None
+    booking_result = await booking_task if booking_task is not None else None
     add_metric("redis_ms", (time.perf_counter() - t_redis0) * 1000.0)
+
+    if state.get("selection"):
+        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+        return {"route": "crud", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
 
     existing_appointment = appointment_result
     appointment_active = (
@@ -518,12 +535,28 @@ async def decide_route(state: TurnState) -> dict:
         and existing_appointment.stage in APPOINTMENT_ACTIVE_STAGES
     )
 
+    if booking_result is not None:
+        if is_mid_booking_info_question(transcript) and not _DOCTOR_INFO_RE.search(transcript):
+            lang = state.get("language") or DEFAULT_LANGUAGE
+            ev = rebuild_suggestions_event(booking_result)
+            add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+            return {
+                "route": "rag",
+                "clarification_question": "",
+                "resume_booking_line": format_resume_line(booking_result, lang),
+                "ui_events": [ev] if ev else [],
+            }
+        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+        return {"route": "crud", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
+
     # Existing appointment/CRUD workflows take priority.
     if pending_result or appointment_active:
         add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
         return {
             "route": "crud",
             "clarification_question": "",
+            "resume_booking_line": "",
+            "ui_events": [],
         }
 
     # Deterministic fast path for unambiguous social, CRUD, and FAQ turns.
@@ -608,10 +641,37 @@ async def appointment_node(state: TurnState) -> dict:
 
 
 async def crud_node(state: TurnState) -> dict:
-    """Run deterministic availability when possible, else NLP-driven MongoDB CRUD tools."""
+    """Run deterministic booking suggestions first, then availability, then LLM CRUD tools."""
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
     language = state.get("language") or DEFAULT_LANGUAGE
+    ui_events: list[dict] = []
+
+    sugg_res = await handle_booking_suggestion_turn(
+        transcript=transcript,
+        conversation_id=conversation_id,
+        user_id=state.get("user_id"),
+        user_name=state.get("user_name") or "",
+        user_email=state.get("user_email") or "",
+        user_role=state.get("user_role") or "patient",
+        language=language,
+        selection=state.get("selection"),
+    )
+    if sugg_res is not None and not sugg_res.get("mid_booking_rag"):
+        answer = str(sugg_res.get("response") or "")
+        ui_events = list(sugg_res.get("events") or [])
+        return {
+            "response": answer,
+            "reply_language": language,
+            "ui_events": ui_events,
+            "rag_context": "",
+            "memory_context": "",
+            "history": [],
+            "semantic_snippets": [],
+            "messages": _append_exchange(
+                state.get("messages"), transcript, answer
+            ),
+        }
 
     pending = await get_pending_action(conversation_id) if conversation_id else None
     answer = None
@@ -635,6 +695,7 @@ async def crud_node(state: TurnState) -> dict:
     return {
         "response": answer,
         "reply_language": language,
+        "ui_events": ui_events,
         "rag_context": "",
         "memory_context": "",
         "history": [],
@@ -752,9 +813,14 @@ async def generate_node(state: TurnState) -> dict:
     if is_faq_eligible and answer:
         set_cached_faq_answer(transcript, RAG_DEFAULT_BUSINESS_ID, answer, language)
 
+    resume_line = state.get("resume_booking_line") or ""
+    if resume_line and answer:
+        answer = f"{answer.rstrip()} {resume_line}"
+
     return {
         "response": answer,
         "reply_language": language,
+        "ui_events": state.get("ui_events") or [],
         "rag_context": "",
         "memory_context": "",
         "history": [],
@@ -928,6 +994,7 @@ async def run_turn_stream(
     user_name: str = "",
     user_email: str = "",
     user_role: str = "patient",
+    selection: Optional[dict[str, str]] = None,
 ):
     """Stream one turn through LangGraph using ``stream_mode=['messages', 'updates']``.
 
@@ -968,6 +1035,9 @@ async def run_turn_stream(
             "transcript": transcript,
             "user_name": user_name or "",
             "user_email": user_email or "",
+            "selection": selection,
+            "resume_booking_line": "",
+            "ui_events": [],
         }
 
         route = ""
@@ -996,6 +1066,10 @@ async def run_turn_stream(
                         continue
                     if "route" in node_out and node_out["route"]:
                         route = str(node_out["route"])
+                    if "ui_events" in node_out and node_out["ui_events"]:
+                        for uev in node_out["ui_events"]:
+                            if uev:
+                                yield {"type": "ui_event", "event": uev}
                     if "response" in node_out and node_out["response"] is not None:
                         final_response = str(node_out["response"])
                         reply_language = str(node_out.get("reply_language") or reply_language)
@@ -1083,6 +1157,9 @@ async def run_turn(
             "transcript": transcript,
             "user_name": user_name or "",
             "user_email": user_email or "",
+            "selection": selection,
+            "resume_booking_line": "",
+            "ui_events": [],
         }
 
         final_state = await graph.ainvoke(

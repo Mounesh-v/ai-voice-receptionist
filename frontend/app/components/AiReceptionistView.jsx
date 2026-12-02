@@ -7,7 +7,6 @@ import {
   Send,
   Bot,
   User,
-  Sparkles,
   Volume2,
   AlertCircle,
   Loader2,

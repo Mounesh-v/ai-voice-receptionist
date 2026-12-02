@@ -1,0 +1,167 @@
+"""Failsafe conversation logic: deterministic confirmation, STT quality heuristics,
+consecutive-failure tracking, and localized fallback prompts.
+
+Note: Sarvam saaras:v4 streaming STT does not return word/transcript confidence
+scores (only ``language_probability``). All transcript-quality checks here are
+explicitly labeled as heuristics.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from config import (
+    STT_LONG_AUDIO_MS,
+    STT_MAX_CONSECUTIVE_FAILURES,
+    STT_MIN_CHARS_FOR_LONG_AUDIO,
+)
+
+ConfirmationKind = Literal["affirmative", "negative", "correction", "unclear"]
+
+_AFFIRMATIVE_EXACT = {
+    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed",
+    "correct", "right", "go ahead", "proceed", "please do", "do it", "book it",
+    "haan", "han", "ha", "ji", "haan ji", "ha ji", "theek hai", "thik hai", "sahi hai",
+    "हां", "हाँ", "जी", "जी हाँ", "ठीक है", "सही है",
+    "houdu", "hudu", "sari", "ಹೌದು", "ಸರಿ",
+}
+
+_NEGATIVE_EXACT = {
+    "no", "nope", "nah", "cancel", "stop", "abort", "never mind", "nevermind",
+    "wrong", "incorrect", "don't", "dont", "do not",
+    "nahi", "nahin", "mat karo", "नहीं", "मत करो",
+    "illa", "beda", "ಬೇಡ", "ಇಲ್ಲ",
+}
+
+_CORRECTION_RE = re.compile(
+    r"\b(no|nope|not|instead|change|make it|actually|nahi|illa|beda)\b",
+    re.IGNORECASE,
+)
+
+_REPEATED_HELLO_RE = re.compile(r"^(?:hello|hi|hey|हेलो|ಹಲೋ)(?:\s+(?:hello|hi|hey|हेलो|ಹಲೋ))+$", re.I)
+_GARBLED_RE = re.compile(r"(.)\1{5,}")  # 6+ identical consecutive chars
+
+# Per-conversation consecutive failed-understanding counter.
+_CONSECUTIVE_FAILURES: dict[str, int] = {}
+
+EMPTY_STT_PROMPTS: dict[str, str] = {
+    "en-IN": "Sorry, I didn't catch that. Could you please repeat?",
+    "hi-IN": "माफ़ कीजिए, मैं ठीक से सुन नहीं पाई। कृपया दोबारा बोलें।",
+    "kn-IN": "ಕ್ಷಮಿಸಿ, ನನಗೆ ಸರಿಯಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+}
+
+HANDOFF_PROMPTS: dict[str, str] = {
+    "en-IN": (
+        "I'm still having trouble hearing you clearly. You can spell the name or "
+        "say numbers one digit at a time, or I can connect you to our front desk team."
+    ),
+    "hi-IN": (
+        "मुझे अभी भी स्पष्ट सुनने में दिक्कत हो रही है। आप नाम की स्पेलिंग बता सकते हैं, "
+        "नंबर एक-एक अंक में बोल सकते हैं, या मैं आपको हमारे फ्रंट डेस्क से जोड़ सकती हूँ।"
+    ),
+    "kn-IN": (
+        "ನನಗೆ ಇನ್ನೂ ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸುತ್ತಿಲ್ಲ. ನೀವು ಹೆಸರನ್ನು ಅಕ್ಷರಗಳಲ್ಲಿ ಹೇಳಬಹುದು, "
+        "ಅಥವಾ ನಮ್ಮ ಫ್ರಂಟ್ ಡೆಸ್ಕ್ ತಂಡಕ್ಕೆ ಸಂಪರ್ಕಿಸಬಹುದು."
+    ),
+}
+
+NOISY_CLARIFY_PROMPTS: dict[str, str] = {
+    "en-IN": "Sorry, the line is a bit noisy. Could you please repeat that clearly?",
+    "hi-IN": "माफ़ कीजिए, लाइन में थोड़ा शोर है। कृपया इसे स्पष्ट रूप से दोबारा बोलें।",
+    "kn-IN": "ಕ್ಷಮಿಸಿ, ಲೈನ್ ಸ್ವಲ್ಪ ಗದ್ದಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ಅದನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಮತ್ತೆ ಹೇಳಿ.",
+}
+
+
+def get_localized_prompt(prompts: dict[str, str], language_code: str) -> str:
+    return prompts.get(language_code) or prompts["en-IN"]
+
+
+def classify_confirmation(text: str) -> ConfirmationKind:
+    """Deterministically classify a turn as affirmative, negative, correction, or unclear."""
+    cleaned = " ".join((text or "").lower().strip().rstrip(".,!?।").split())
+    if not cleaned:
+        return "unclear"
+
+    if cleaned in _AFFIRMATIVE_EXACT:
+        return "affirmative"
+    if cleaned in _NEGATIVE_EXACT:
+        return "negative"
+
+    words = cleaned.split()
+    # Short affirmative phrases like "yes please", "yes book it", "haan confirm"
+    if len(words) <= 4 and words[0] in {"yes", "yeah", "yep", "ok", "okay", "sure", "haan", "ha", "ji", "houdu"}:
+        if not _CORRECTION_RE.search(" ".join(words[1:])):
+            return "affirmative"
+
+    # Negative + extra detail (e.g. "no, Thursday" or "make it 4 PM") -> correction
+    if _CORRECTION_RE.search(cleaned) and len(words) >= 2:
+        return "correction"
+
+    if words[0] in {"no", "nope", "nahi", "illa", "beda"}:
+        return "negative"
+
+    return "unclear"
+
+
+def assess_transcript_quality(
+    transcript: str,
+    *,
+    selected_language: str,
+    detected_language: str | None = None,
+    audio_duration_ms: float | None = None,
+) -> dict:
+    """Heuristic STT quality check (Sarvam saaras:v4 has no word confidence score)."""
+    text = (transcript or "").strip()
+    signals: list[str] = []
+
+    if not text:
+        return {"ok": False, "reason": "empty_transcript", "signals": ["heuristic:empty"]}
+
+    if _GARBLED_RE.search(text):
+        signals.append("heuristic:garbled_repetition")
+
+    if _REPEATED_HELLO_RE.match(text):
+        signals.append("heuristic:repeated_hello")
+
+    if (
+        audio_duration_ms is not None
+        and audio_duration_ms >= STT_LONG_AUDIO_MS
+        and len(text) < STT_MIN_CHARS_FOR_LONG_AUDIO
+    ):
+        signals.append("heuristic:short_for_audio_span")
+
+    if (
+        detected_language
+        and selected_language
+        and detected_language != "unknown"
+        and selected_language != "unknown"
+        and detected_language != selected_language
+        and len(text.split()) <= 2
+    ):
+        signals.append(f"heuristic:lang_mismatch({detected_language}!={selected_language})")
+
+    ok = not any(
+        s in signals
+        for s in ("heuristic:garbled_repetition", "heuristic:short_for_audio_span")
+    )
+    return {"ok": ok, "reason": signals[0] if not ok else None, "signals": signals}
+
+
+def get_failure_count(conversation_id: str) -> int:
+    return _CONSECUTIVE_FAILURES.get(str(conversation_id), 0)
+
+
+def increment_failure_count(conversation_id: str) -> int:
+    cid = str(conversation_id)
+    count = _CONSECUTIVE_FAILURES.get(cid, 0) + 1
+    _CONSECUTIVE_FAILURES[cid] = count
+    return count
+
+
+def reset_failure_count(conversation_id: str) -> None:
+    _CONSECUTIVE_FAILURES.pop(str(conversation_id), None)
+
+
+def should_offer_handoff(conversation_id: str) -> bool:
+    return get_failure_count(conversation_id) >= STT_MAX_CONSECUTIVE_FAILURES

@@ -119,3 +119,11 @@ QDRANT_SEARCH_TIMEOUT_MS = int(os.getenv("QDRANT_SEARCH_TIMEOUT_MS", "600"))
 QDRANT_CLIENT_TIMEOUT_SECONDS = float(os.getenv("QDRANT_CLIENT_TIMEOUT_SECONDS", "2.0"))
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))
 RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "300"))
+
+# ---------------------------------------------------------------
+# Failsafe, STT quality heuristics & confirmation policy
+# ---------------------------------------------------------------
+CONFIRMATION_TTL_SECONDS = int(os.getenv("CONFIRMATION_TTL_SECONDS", "300"))
+STT_MIN_CHARS_FOR_LONG_AUDIO = int(os.getenv("STT_MIN_CHARS_FOR_LONG_AUDIO", "4"))
+STT_LONG_AUDIO_MS = int(os.getenv("STT_LONG_AUDIO_MS", "2500"))
+STT_MAX_CONSECUTIVE_FAILURES = int(os.getenv("STT_MAX_CONSECUTIVE_FAILURES", "2"))

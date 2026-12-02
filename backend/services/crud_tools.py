@@ -31,10 +31,11 @@ from api.appointments import (
     get_scheduled_appointments,
     reschedule_appointment_record,
 )
-from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
+from config import CONFIRMATION_TTL_SECONDS, GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
 from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
+from services.failsafe import classify_confirmation
 from services.perf_metrics import add_metric, make_groq_async_client, record_llm_call
 
 logger = logging.getLogger(__name__)
@@ -69,28 +70,43 @@ def _pending_action_key(conversation_id: str) -> str:
 
 
 async def get_pending_action(conversation_id: str) -> Optional[dict[str, Any]]:
-    """Retrieve any pending write action awaiting user confirmation."""
+    """Retrieve any non-expired pending write action awaiting user confirmation."""
     if not conversation_id:
         return None
     try:
         redis = await get_redis_client()
         raw = await redis.get(_pending_action_key(conversation_id))
-        return json.loads(raw) if raw else None
+        if not raw:
+            return None
+        data = json.loads(raw)
+        exp = data.get("expires_at")
+        if exp:
+            exp_dt = datetime.fromisoformat(exp)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) >= exp_dt:
+                await redis.delete(_pending_action_key(conversation_id))
+                return None
+        return data
     except Exception as exc:
         logger.warning("Failed to get pending action: %r", exc)
         return None
 
 
 async def save_pending_action(conversation_id: str, action_data: dict[str, Any]) -> None:
-    """Save a pending write action awaiting confirmation into Redis."""
+    """Save a pending write action awaiting confirmation into Redis with expires_at."""
     if not conversation_id:
         return
     try:
+        payload = dict(action_data)
+        payload["expires_at"] = (
+            datetime.now(timezone.utc) + timedelta(seconds=CONFIRMATION_TTL_SECONDS)
+        ).isoformat()
         redis = await get_redis_client()
         await redis.set(
             _pending_action_key(conversation_id),
-            json.dumps(action_data),
-            ex=CONFIRMATION_STATE_TTL,
+            json.dumps(payload),
+            ex=CONFIRMATION_TTL_SECONDS,
         )
     except Exception as exc:
         logger.warning("Failed to save pending action: %r", exc)
@@ -273,6 +289,7 @@ def build_hospital_crud_tools(
     user_email: str = "",
     user_role: str = "patient",
     conversation_id: str = "",
+    confirm_granted: bool = False,
 ) -> list[StructuredTool]:
     """Create predefined MongoDB CRUD tools bound to the authenticated caller."""
 
@@ -461,7 +478,7 @@ def build_hospital_crud_tools(
         if auth_err := _require_auth():
             return json.dumps(auth_err)
 
-        if not confirmed:
+        if not (confirmed and confirm_granted):
             action_data = {
                 "action": "book_appointment",
                 "doctor_id": doctor_id,
@@ -477,7 +494,19 @@ def build_hospital_crud_tools(
                 "status": "confirmation_required",
                 "action": "book_appointment",
                 "details": action_data,
-                "message": "Ask the user to confirm these booking details before proceeding.",
+                "message": (
+                    f"Let me confirm: book a {department or 'consultation'} appointment "
+                    f"with doctor {doctor_id} on {appointment_date} at {appointment_time}. "
+                    "Is that correct?"
+                ),
+            })
+
+        pending_now = await get_pending_action(conversation_id) if conversation_id else None
+        if not pending_now or pending_now.get("action") != "book_appointment":
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "book_appointment",
+                "message": "No active confirmed booking request found. Please confirm the details first.",
             })
 
         try:
@@ -517,7 +546,7 @@ def build_hospital_crud_tools(
         if auth_err := _require_auth():
             return json.dumps(auth_err)
 
-        if not confirmed:
+        if not (confirmed and confirm_granted):
             action_data = {
                 "action": "reschedule_appointment",
                 "appointment_id": appointment_id,
@@ -531,7 +560,18 @@ def build_hospital_crud_tools(
                 "status": "confirmation_required",
                 "action": "reschedule_appointment",
                 "details": action_data,
-                "message": "Ask the user to confirm the new date and time before rescheduling.",
+                "message": (
+                    f"Let me confirm: reschedule your appointment to {new_date} at {new_time}. "
+                    "Is that correct?"
+                ),
+            })
+
+        pending_now = await get_pending_action(conversation_id) if conversation_id else None
+        if not pending_now or pending_now.get("action") != "reschedule_appointment":
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "reschedule_appointment",
+                "message": "No active confirmed reschedule request found. Please confirm the new date and time first.",
             })
 
         try:
@@ -561,7 +601,7 @@ def build_hospital_crud_tools(
         if auth_err := _require_auth():
             return json.dumps(auth_err)
 
-        if not confirmed:
+        if not (confirmed and confirm_granted):
             action_data = {
                 "action": "cancel_appointment",
                 "appointment_id": appointment_id,
@@ -574,7 +614,18 @@ def build_hospital_crud_tools(
                 "status": "confirmation_required",
                 "action": "cancel_appointment",
                 "details": action_data,
-                "message": "Ask the user to confirm cancelling this appointment before proceeding.",
+                "message": (
+                    f"Let me confirm: cancel appointment {appointment_id}. "
+                    "Is that correct?"
+                ),
+            })
+
+        pending_now = await get_pending_action(conversation_id) if conversation_id else None
+        if not pending_now or pending_now.get("action") != "cancel_appointment":
+            return json.dumps({
+                "status": "confirmation_required",
+                "action": "cancel_appointment",
+                "message": "No active confirmed cancellation request found. Please confirm first.",
             })
 
         try:
@@ -664,12 +715,24 @@ async def run_crud_agent_turn(
     max_iterations: int = 4,
 ) -> str:
     """Run one natural-language CRUD turn using Groq GPT-OSS-120B with bound tools."""
+    # Check if there is an active pending write action in Redis awaiting confirmation
+    pending = await get_pending_action(conversation_id) if conversation_id else None
+    confirm_granted = False
+    if pending:
+        kind = classify_confirmation(transcript)
+        if kind == "negative":
+            await clear_pending_action(conversation_id)
+            return "No problem, I have not made any changes. How else can I help you?"
+        if kind == "affirmative":
+            confirm_granted = True
+
     tools = build_hospital_crud_tools(
         user_id=user_id,
         user_name=user_name,
         user_email=user_email,
         user_role=user_role,
         conversation_id=conversation_id,
+        confirm_granted=confirm_granted,
     )
     tool_map = {t.name: t for t in tools}
 
@@ -683,9 +746,6 @@ async def run_crud_agent_turn(
         request_timeout=20,
         max_retries=1,
     ).bind_tools(tools)
-
-    # Check if there is an active pending write action in Redis awaiting confirmation
-    pending = await get_pending_action(conversation_id) if conversation_id else None
 
     system_prompt = _CRUD_SYSTEM_PROMPT
     fact_lines = [f"- {f}" for f in (facts or []) if str(f).strip()]

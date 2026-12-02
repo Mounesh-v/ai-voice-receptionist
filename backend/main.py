@@ -93,13 +93,18 @@ async def lifespan(app: FastAPI):
 
     async def _warm_tts_phrases():
         try:
+            from services.failsafe import EMPTY_STT_PROMPTS, NOISY_CLARIFY_PROMPTS
             from services.text_to_speech import warm_fixed_phrases
             await warm_fixed_phrases({
                 "en-IN": [
                     "Hello! How can I assist you with our services or appointments today?",
                     "You're welcome! Let me know if there is anything else I can help you with.",
                     "I'm sorry, I'm having trouble processing that right now. Could you please try again?",
+                    EMPTY_STT_PROMPTS["en-IN"],
+                    NOISY_CLARIFY_PROMPTS["en-IN"],
                 ],
+                "hi-IN": [EMPTY_STT_PROMPTS["hi-IN"], NOISY_CLARIFY_PROMPTS["hi-IN"]],
+                "kn-IN": [EMPTY_STT_PROMPTS["kn-IN"], NOISY_CLARIFY_PROMPTS["kn-IN"]],
             })
         except Exception as error:
             print("TTS phrase warmup skipped:", repr(error))

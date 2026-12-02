@@ -8,6 +8,16 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from config import SESSION_COOKIE_NAME
 from database.redis import get_session
+from services.failsafe import (
+    EMPTY_STT_PROMPTS,
+    HANDOFF_PROMPTS,
+    NOISY_CLARIFY_PROMPTS,
+    assess_transcript_quality,
+    get_localized_prompt,
+    increment_failure_count,
+    reset_failure_count,
+    should_offer_handoff,
+)
 from services.memory.updater import schedule_memory_update
 from services.orchestrator import run_turn_stream
 from services.perf_metrics import (
@@ -139,8 +149,8 @@ async def voice(websocket: WebSocket):
                 _warmup_tts(tts, selected_language)
             )
 
-            # (transcript, language_code, stt_ms)
-            turn_queue: asyncio.Queue[tuple[str, str, float | None]] = asyncio.Queue()
+            # (transcript, language_code, stt_ms, canned_reply)
+            turn_queue: asyncio.Queue[tuple[str, str, float | None, str | None]] = asyncio.Queue()
             speech_started_at: float | None = None
 
             # True while AI is generating/speaking.
@@ -215,7 +225,7 @@ async def voice(websocket: WebSocket):
                                         })
 
                                         await persist_message("user", user_text)
-                                        await turn_queue.put((user_text, selected_language, 0.0))
+                                        await turn_queue.put((user_text, selected_language, 0.0, None))
                             except json.JSONDecodeError:
                                 pass
 
@@ -246,6 +256,16 @@ async def voice(websocket: WebSocket):
                     # -------------------------------------------------
                     # FINISHED USER TURN
                     # -------------------------------------------------
+
+                    if event_type == "empty_transcript":
+                        speech_started_at = None
+                        increment_failure_count(conversation_id)
+                        canned = get_localized_prompt(
+                            HANDOFF_PROMPTS if should_offer_handoff(conversation_id) else EMPTY_STT_PROMPTS,
+                            selected_language,
+                        )
+                        await turn_queue.put(("", selected_language, None, canned))
+                        continue
 
                     if event_type == "transcript":
 
@@ -279,10 +299,27 @@ async def voice(websocket: WebSocket):
                             "is_final": True,
                             "language": language,
                         })
-                        
+
+                        quality = assess_transcript_quality(
+                            transcript,
+                            selected_language=language,
+                            detected_language=event.get("language"),
+                            audio_duration_ms=stt_ms,
+                        )
+                        canned_reply = None
+                        if not quality["ok"]:
+                            print(f"[FAILSAFE] Low-quality STT ({quality['signals']}): {transcript!r}")
+                            increment_failure_count(conversation_id)
+                            canned_reply = get_localized_prompt(
+                                HANDOFF_PROMPTS if should_offer_handoff(conversation_id) else NOISY_CLARIFY_PROMPTS,
+                                language,
+                            )
+                        else:
+                            reset_failure_count(conversation_id)
+
                         await persist_message("user", transcript)
                         await turn_queue.put(
-                            (transcript, language, stt_ms)
+                            (transcript, language, stt_ms, canned_reply)
                         )
 
                         continue
@@ -308,6 +345,7 @@ async def voice(websocket: WebSocket):
                 transcript: str,
                 language: str,
                 stt_ms: float | None = None,
+                canned_reply: str | None = None,
             ):
                 """
                 Generate AI response and stream TTS.
@@ -349,6 +387,17 @@ async def voice(websocket: WebSocket):
                     await audio_queue.put(chunk)
 
                 async def _llm_producer():
+                    if canned_reply is not None:
+                        reply_lang_holder[0] = caller_language
+                        final_answer_holder[0] = canned_reply
+                        generated_parts.append(canned_reply)
+                        await send_json({
+                            "type": "text_delta",
+                            "delta": canned_reply,
+                            "turn_id": turn_id,
+                        })
+                        await text_queue.put((canned_reply, caller_language))
+                        return
                     buf = SentenceBuffer(first_chunk_words=7)
                     async for ev in run_turn_stream(
                         user_id=current_user["user_id"],
@@ -504,7 +553,7 @@ async def voice(websocket: WebSocket):
 
                 while True:
 
-                    transcript, language, stt_ms = (
+                    transcript, language, stt_ms, canned_reply = (
                         await turn_queue.get()
                     )
 
@@ -518,6 +567,7 @@ async def voice(websocket: WebSocket):
                                     transcript,
                                     language,
                                     stt_ms,
+                                    canned_reply,
                                 )
                             )
                         )

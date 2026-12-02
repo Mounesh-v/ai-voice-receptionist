@@ -130,10 +130,9 @@ class SarvamSTT:
 
         elif kind == "data":
             text = (getattr(data, "transcript", "") or "").strip()
+            detected = getattr(data, "language_code", None)
 
             if text:
-                detected = getattr(data, "language_code", None)
-
                 if detected:
                     self.last_language = detected
 
@@ -142,6 +141,8 @@ class SarvamSTT:
                     "text": text,
                     "language": detected or self.last_language,
                 }
+            else:
+                yield {"type": "empty_transcript", "language": detected or self.last_language}
 
         elif kind == "error":
             yield {

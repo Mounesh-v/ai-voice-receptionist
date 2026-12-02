@@ -87,13 +87,13 @@ export default function DashboardView({
         <div className="grid grid-cols-2 gap-3 sm:w-64">
           <div className="rounded-xl border border-border bg-background p-4">
             <p className="text-xs text-muted">Upcoming</p>
-            <p className="mt-1 text-2xl font-medium tabular-nums text-foreground">
+            <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-foreground">
               {upcomingList.length}
             </p>
           </div>
           <div className="rounded-xl border border-border bg-background p-4">
             <p className="text-xs text-muted">Past visits</p>
-            <p className="mt-1 text-2xl font-medium tabular-nums text-foreground">
+            <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-foreground">
               {previousList.length}
             </p>
           </div>

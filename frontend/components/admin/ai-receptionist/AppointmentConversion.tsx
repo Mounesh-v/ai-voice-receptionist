@@ -26,7 +26,7 @@ export function AppointmentConversion({
         </span>
       </div>
       <div className="mt-5 flex items-end gap-2">
-        <p className="text-3xl font-semibold tabular-nums text-primary">
+        <p className="font-heading text-3xl font-semibold tabular-nums text-primary">
           {conversionPercent.toFixed(1)}%
         </p>
         <p className="pb-1 text-xs text-muted">{bookings.toLocaleString()} bookings</p>

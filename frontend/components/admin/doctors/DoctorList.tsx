@@ -180,7 +180,7 @@ export function DoctorList({
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-4 text-sm text-text">{doctor.id}</td>
+                <td className="px-4 py-4 font-mono text-sm tabular-nums text-text">{doctor.id}</td>
                 <td className="px-4 py-4 text-sm text-text">{doctor.specialization}</td>
                 <td className="px-4 py-4 text-sm text-text">{doctor.department}</td>
                 <td className="px-4 py-4 text-sm text-text">

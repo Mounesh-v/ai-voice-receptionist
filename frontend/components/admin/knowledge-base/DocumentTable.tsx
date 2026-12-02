@@ -119,11 +119,11 @@ export function DocumentTable({
                         </span>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-secondary">{document.id}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium tabular-nums text-secondary">{document.id}</td>
                     <td className="max-w-40 px-4 py-3">{document.category}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatFileSize(document.sizeBytes)}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatDate(document.uploadDate)}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatDate(document.lastUpdated)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatFileSize(document.sizeBytes)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatDate(document.uploadDate)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatDate(document.lastUpdated)}</td>
                     <td className="px-4 py-3">
                       <StatusSelect document={document} onChange={onStatusChange} />
                     </td>

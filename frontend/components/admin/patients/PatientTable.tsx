@@ -101,7 +101,7 @@ export function PatientTable({
               <tbody className="divide-y divide-border">
                 {patients.map((patient) => (
                   <tr className="text-text" key={patient.id}>
-                    <td className="whitespace-nowrap px-4 py-3.5 font-medium text-primary">{patient.id}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 font-mono font-medium tabular-nums text-primary">{patient.id}</td>
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex items-center gap-2.5">
                         <PatientAvatar patient={patient} />
@@ -115,7 +115,7 @@ export function PatientTable({
                       <p className="mt-0.5 max-w-56 truncate text-xs text-muted">{patient.email}</p>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 font-medium text-primary">{patient.bloodGroup}</td>
-                    <td className="whitespace-nowrap px-4 py-3.5">{formatDate(patient.registrationDate)}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 font-mono tabular-nums">{formatDate(patient.registrationDate)}</td>
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <StatusSelect patient={patient} onChange={onStatusChange} />
                     </td>

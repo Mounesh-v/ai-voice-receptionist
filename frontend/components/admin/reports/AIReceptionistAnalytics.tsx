@@ -126,7 +126,7 @@ export function AIReceptionistAnalytics({
                 <Icon aria-hidden="true" size={17} />
               </div>
               <p className="mt-3 text-[11px] font-medium text-muted">{stat.label}</p>
-              <p className="mt-1 text-xl font-semibold text-primary">{stat.value}</p>
+              <p className="mt-1 font-heading text-xl font-semibold tabular-nums text-primary">{stat.value}</p>
             </article>
           );
         })}

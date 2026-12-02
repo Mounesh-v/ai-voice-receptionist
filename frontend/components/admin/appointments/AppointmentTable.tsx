@@ -119,12 +119,12 @@ export function AppointmentTable({
           <tbody className="divide-y divide-border">
             {appointments.map((appointment) => (
               <tr className="text-text" key={appointment.id}>
-                <td className="whitespace-nowrap px-4 py-3.5 font-medium text-primary">
+                <td className="whitespace-nowrap px-4 py-3.5 font-mono font-medium tabular-nums text-primary">
                   {appointment.id}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3.5">
                   <p className="font-medium">{appointment.patientName}</p>
-                  <p className="mt-0.5 text-xs text-muted">
+                  <p className="mt-0.5 font-mono text-xs tabular-nums text-muted">
                     ID: {appointment.patientId}
                   </p>
                 </td>
@@ -134,10 +134,10 @@ export function AppointmentTable({
                 <td className="whitespace-nowrap px-4 py-3.5">
                   {appointment.department}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3.5">
+                <td className="whitespace-nowrap px-4 py-3.5 font-mono tabular-nums">
                   {formatDate(appointment.date)}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3.5">
+                <td className="whitespace-nowrap px-4 py-3.5 font-mono tabular-nums">
                   {formatTime(appointment.time)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3.5">

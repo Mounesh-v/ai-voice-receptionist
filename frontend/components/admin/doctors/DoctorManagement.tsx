@@ -422,7 +422,7 @@ export function DoctorManagement() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm text-muted">{stat.label}</p>
-                <p className="mt-0.5 text-2xl font-semibold tabular-nums text-primary">
+                <p className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-primary">
                   {stat.value}
                 </p>
                 <p className="mt-0.5 text-xs text-muted">{stat.note}</p>

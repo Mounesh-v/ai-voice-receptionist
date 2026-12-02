@@ -86,7 +86,7 @@ export function AIReceptionistStats({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">{stat.label}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">
+              <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-primary">
                 {stat.value}
               </p>
               <p className="mt-1 flex items-center gap-1 text-[11px] text-muted">

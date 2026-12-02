@@ -22,7 +22,7 @@ export function StatCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-muted">{label}</p>
-          <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">
+          <p className="mt-2 font-heading text-3xl font-semibold tabular-nums text-primary">
             {value}
           </p>
         </div>

@@ -93,15 +93,15 @@ export function CallHistoryTable({
               <tbody className="divide-y divide-border">
                 {calls.map((call) => (
                   <tr className="text-text transition-colors hover:bg-[#EEF1EC]/50" key={call.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium text-accent">{call.id}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium tabular-nums text-accent">{call.id}</td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <p className="font-medium text-primary">{call.patientName}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{call.patientId}</p>
+                      <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">{call.patientId}</p>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">{call.phone}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatDate(call.date)}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatTime(call.time)}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatDuration(call.durationSeconds)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{call.phone}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatDate(call.date)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatTime(call.time)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums">{formatDuration(call.durationSeconds)}</td>
                     <td className="px-4 py-3">{call.purpose}</td>
                     <td className="px-4 py-3">{call.outcome}</td>
                     <td className="px-4 py-3"><StatusBadge status={call.status} /></td>

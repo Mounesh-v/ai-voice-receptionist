@@ -201,6 +201,7 @@ async def voice(websocket: WebSocket):
                 Receives both binary microphone chunks (forwarded to STT)
                 and JSON text messages (inserted into turn_queue).
                 """
+                nonlocal speech_started_at
                 try:
                     while True:
                         msg = await websocket.receive()

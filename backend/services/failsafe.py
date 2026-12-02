@@ -72,6 +72,43 @@ NOISY_CLARIFY_PROMPTS: dict[str, str] = {
     "kn-IN": "ಕ್ಷಮಿಸಿ, ಲೈನ್ ಸ್ವಲ್ಪ ಗದ್ದಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ಅದನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಮತ್ತೆ ಹೇಳಿ.",
 }
 
+ERROR_FALLBACK_PROMPTS: dict[str, str] = {
+    "en-IN": "Sorry, I had a brief connection issue. Could you please repeat that?",
+    "hi-IN": "माफ़ कीजिए, कनेक्शन में थोड़ी समस्या हुई। कृपया दोबारा बोलें।",
+    "kn-IN": "ಕ್ಷಮಿಸಿ, ಸಂಪರ್ಕದಲ್ಲಿ ಸ್ವಲ್ಪ ತೊಂದರೆಯಾಯಿತು. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+}
+
+# Pre-synthesized audio cache: (prompt_key, lang) -> list of PCM chunks
+_PRE_SYNTH_CACHE: dict[tuple[str, str], list[bytes]] = {}
+
+
+def get_pre_synth_chunks(prompt_key: str, language_code: str) -> list[bytes]:
+    lang = language_code if language_code in ("en-IN", "hi-IN", "kn-IN") else "en-IN"
+    return _PRE_SYNTH_CACHE.get((prompt_key, lang)) or _PRE_SYNTH_CACHE.get((prompt_key, "en-IN")) or []
+
+
+async def warm_pre_synth_prompts(tts: object) -> None:
+    """Pre-synthesize localized fallback prompts into memory at startup."""
+    prompt_sets = {
+        "error": ERROR_FALLBACK_PROMPTS,
+        "empty": EMPTY_STT_PROMPTS,
+        "noisy": NOISY_CLARIFY_PROMPTS,
+    }
+    for key, mapping in prompt_sets.items():
+        for lang, text in mapping.items():
+            if (key, lang) in _PRE_SYNTH_CACHE:
+                continue
+            chunks: list[bytes] = []
+            try:
+                async def _collect(chunk: bytes, _buf=chunks) -> None:
+                    if chunk:
+                        _buf.append(chunk)
+                await tts.speak_chunk(text, _collect, language_code=lang)  # type: ignore[attr-defined]
+                if chunks:
+                    _PRE_SYNTH_CACHE[(key, lang)] = chunks
+            except Exception:
+                pass
+
 
 def get_localized_prompt(prompts: dict[str, str], language_code: str) -> str:
     return prompts.get(language_code) or prompts["en-IN"]

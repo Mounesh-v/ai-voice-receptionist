@@ -15,7 +15,11 @@ DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 GROQ_REASONING_EFFORT = os.getenv("GROQ_REASONING_EFFORT", "low").strip()
-CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "256"))
+CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "160"))
+GROQ_VOICE_TIMEOUT_SECONDS = float(os.getenv("GROQ_VOICE_TIMEOUT_SECONDS", "6.0"))
+GROQ_MAX_RETRIES = int(os.getenv("GROQ_MAX_RETRIES", "0"))
+GROQ_RETRY_AFTER_SHORT_MAX_S = float(os.getenv("GROQ_RETRY_AFTER_SHORT_MAX_S", "2.0"))
+VOICE_TURN_TIMEOUT_SECONDS = float(os.getenv("VOICE_TURN_TIMEOUT_SECONDS", "9.0"))
 
 # MongoDB Database Configuration
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
@@ -77,7 +81,7 @@ MEMORY_SUMMARY_TRIGGER_TOKENS = int(
 
 # Maximum number of recent messages kept verbatim in the context.
 MEMORY_RECENT_MESSAGES = int(
-    os.getenv("MEMORY_RECENT_MESSAGES", "10")
+    os.getenv("MEMORY_RECENT_MESSAGES", "6")
 )
 
 # Maximum number of long-term facts kept per user.

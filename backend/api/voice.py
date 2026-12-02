@@ -6,14 +6,16 @@ import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from config import SESSION_COOKIE_NAME
+from config import SESSION_COOKIE_NAME, VOICE_TURN_TIMEOUT_SECONDS
 from database.redis import get_session
 from services.failsafe import (
     EMPTY_STT_PROMPTS,
+    ERROR_FALLBACK_PROMPTS,
     HANDOFF_PROMPTS,
     NOISY_CLARIFY_PROMPTS,
     assess_transcript_quality,
     get_localized_prompt,
+    get_pre_synth_chunks,
     increment_failure_count,
     reset_failure_count,
     should_offer_handoff,
@@ -509,7 +511,26 @@ async def voice(websocket: WebSocket):
                     tts_task = asyncio.create_task(_tts_worker())
                     llm_task = asyncio.create_task(_llm_producer())
 
-                    await llm_task
+                    try:
+                        await asyncio.wait_for(llm_task, timeout=VOICE_TURN_TIMEOUT_SECONDS)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as turn_err:
+                        print(f"[VOICE] Turn orchestration failed/timed out ({type(turn_err).__name__}): {turn_err!r}")
+                        if not llm_task.done():
+                            llm_task.cancel()
+                            with contextlib.suppress(BaseException):
+                                await llm_task
+                        if not generated_parts and not final_answer_holder[0]:
+                            fb_text = get_localized_prompt(ERROR_FALLBACK_PROMPTS, caller_language)
+                            final_answer_holder[0] = fb_text
+                            generated_parts.append(fb_text)
+                            await send_json({
+                                "type": "text_delta",
+                                "delta": fb_text,
+                                "turn_id": turn_id,
+                            })
+                            await text_queue.put((fb_text, caller_language))
                     await text_queue.put(None)
 
                     answer = final_answer_holder[0] or "".join(generated_parts)
@@ -535,6 +556,13 @@ async def voice(websocket: WebSocket):
 
                     await tts_task
                     await sender_task
+
+                    # Never end a turn silently if TTS failed to produce any bytes.
+                    if state["bytes"] == 0:
+                        pre_chunks = get_pre_synth_chunks("error", reply_language)
+                        for ch in pre_chunks:
+                            state["bytes"] += len(ch)
+                            await websocket.send_bytes(ch)
 
                     print(f"[LATENCY] Total turn: {time.perf_counter() - turn_started:.3f}s")
 

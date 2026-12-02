@@ -19,8 +19,14 @@ from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 
-from config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
-from services.perf_metrics import make_groq_async_client, record_llm_call
+from config import (
+    GROQ_API_KEY,
+    GROQ_MAX_RETRIES,
+    GROQ_MODEL,
+    GROQ_REASONING_EFFORT,
+    GROQ_VOICE_TIMEOUT_SECONDS,
+)
+from services.perf_metrics import invoke_groq_with_429_guard, make_groq_async_client
 
 logger = logging.getLogger(__name__)
 
@@ -93,11 +99,11 @@ def _get_intent_llm():
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.0,
-        max_tokens=256,
+        max_tokens=160,
         reasoning_effort=GROQ_REASONING_EFFORT,
         http_async_client=_INTENT_HTTP_CLIENT,
-        request_timeout=15,
-        max_retries=1,
+        request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
+        max_retries=GROQ_MAX_RETRIES,
     ).with_structured_output(IntentAnalysisResult)
 
 
@@ -174,13 +180,16 @@ async def analyze_user_intent(
     try:
         structured_llm = _get_intent_llm()
 
-        result: IntentAnalysisResult = await structured_llm.ainvoke([
-            SystemMessage(content=INTENT_ANALYSIS_SYSTEM_PROMPT),
-            HumanMessage(content=context_prompt),
-        ])
+        result: IntentAnalysisResult = await invoke_groq_with_429_guard(
+            lambda: structured_llm.ainvoke([
+                SystemMessage(content=INTENT_ANALYSIS_SYSTEM_PROMPT),
+                HumanMessage(content=context_prompt),
+            ]),
+            role="intent",
+            is_final_response=False,
+        )
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        record_llm_call(elapsed_ms, role="intent", is_final_response=False)
         print(
             f"[LATENCY] Intent analysis: "
             f"{elapsed_ms / 1000.0:.3f}s"

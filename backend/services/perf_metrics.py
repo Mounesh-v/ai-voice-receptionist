@@ -6,17 +6,22 @@ remain isolated without changing function signatures or behavior.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import json
 import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional, TypeVar
 
 import httpx
 
+from config import GROQ_RETRY_AFTER_SHORT_MAX_S, GROQ_VOICE_TIMEOUT_SECONDS
+
 logger = logging.getLogger("perf_metrics")
+
+T = TypeVar("T")
 
 _current_metrics: contextvars.ContextVar[Optional["TurnMetrics"]] = contextvars.ContextVar(
     "current_turn_metrics",
@@ -53,6 +58,9 @@ class TurnMetrics:
     llm_generation_ms: float = 0.0
     llm_calls_count: int = 0
     llm_calls: list[dict[str, Any]] = field(default_factory=list)
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+    total_reasoning_tokens: int = 0
 
     groq_http_attempts: int = 0
     groq_retries: int = 0
@@ -91,6 +99,9 @@ class TurnMetrics:
             "llm_generation_ms": round(self.llm_generation_ms, 2),
             "llm_calls_count": self.llm_calls_count,
             "llm_calls": self.llm_calls,
+            "total_prompt_tokens": self.total_prompt_tokens,
+            "total_completion_tokens": self.total_completion_tokens,
+            "total_reasoning_tokens": self.total_reasoning_tokens,
             "groq_retries": self.groq_retries,
             "groq_429s": self.groq_429s,
             "groq_ratelimit": self.groq_ratelimit,
@@ -137,6 +148,74 @@ def add_metric(field_name: str, ms: float) -> None:
         setattr(m, field_name, getattr(m, field_name) + ms)
 
 
+def extract_usage_from_message(msg: Any) -> dict[str, int]:
+    """Extract prompt/completion/reasoning token usage from a LangChain AIMessage or chunk."""
+    if msg is None:
+        return {}
+    prompt = 0
+    completion = 0
+    reasoning = 0
+
+    usage_meta = getattr(msg, "usage_metadata", None) or {}
+    if isinstance(usage_meta, dict):
+        prompt = int(usage_meta.get("input_tokens") or usage_meta.get("prompt_tokens") or 0)
+        completion = int(usage_meta.get("output_tokens") or usage_meta.get("completion_tokens") or 0)
+        details = usage_meta.get("output_token_details") or {}
+        if isinstance(details, dict):
+            reasoning = int(details.get("reasoning") or 0)
+
+    resp_meta = getattr(msg, "response_metadata", None) or {}
+    if isinstance(resp_meta, dict):
+        tu = resp_meta.get("token_usage") or resp_meta.get("usage") or {}
+        if isinstance(tu, dict):
+            if not prompt:
+                prompt = int(tu.get("prompt_tokens") or tu.get("input_tokens") or 0)
+            if not completion:
+                completion = int(tu.get("completion_tokens") or tu.get("output_tokens") or 0)
+            cd = tu.get("completion_tokens_details") or {}
+            if isinstance(cd, dict) and not reasoning:
+                reasoning = int(cd.get("reasoning_tokens") or 0)
+
+    out: dict[str, int] = {}
+    if prompt:
+        out["prompt_tokens"] = prompt
+    if completion:
+        out["completion_tokens"] = completion
+    if reasoning:
+        out["reasoning_tokens"] = reasoning
+    return out
+
+
+def extract_retry_after_seconds(exc: BaseException) -> Optional[float]:
+    """Read retry-after header from a Groq / httpx 429 exception if available."""
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        headers = getattr(resp, "headers", None) or {}
+        ra = headers.get("retry-after") or headers.get("Retry-After")
+        if ra is not None:
+            try:
+                return float(ra)
+            except (TypeError, ValueError):
+                pass
+    m = _current_metrics.get()
+    if m is not None and m.groq_ratelimit.get("retry-after"):
+        try:
+            return float(m.groq_ratelimit["retry-after"])
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def is_rate_limit_error(exc: BaseException) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status == 429:
+        return True
+    resp = getattr(exc, "response", None)
+    if getattr(resp, "status_code", None) == 429:
+        return True
+    return "429" in str(exc) or "rate_limit" in str(exc).lower()
+
+
 def record_llm_call(
     duration_ms: float,
     *,
@@ -144,17 +223,29 @@ def record_llm_call(
     first_token_ms: Optional[float] = None,
     first_content_ms: Optional[float] = None,
     is_final_response: bool = False,
+    usage: Optional[dict[str, int]] = None,
+    error: Optional[str] = None,
+    retry_after_s: Optional[float] = None,
 ) -> None:
     m = _current_metrics.get()
     if m is None:
         return
 
-    entry = {
+    entry: dict[str, Any] = {
         "role": role,
         "first_token_ms": _r(first_token_ms if first_token_ms is not None else duration_ms),
         "first_content_token_ms": _r(first_content_ms if first_content_ms is not None else duration_ms),
         "total_ms": round(duration_ms, 2),
     }
+    if usage:
+        entry["usage"] = dict(usage)
+        m.total_prompt_tokens += int(usage.get("prompt_tokens", 0))
+        m.total_completion_tokens += int(usage.get("completion_tokens", 0))
+        m.total_reasoning_tokens += int(usage.get("reasoning_tokens", 0))
+    if error:
+        entry["error"] = error
+    if retry_after_s is not None:
+        entry["retry_after_s"] = round(retry_after_s, 2)
     m.llm_calls.append(entry)
 
     if role == "intent":
@@ -163,9 +254,56 @@ def record_llm_call(
 
     m.llm_calls_count += 1
     m.llm_generation_ms += duration_ms
-    if is_final_response:
+    if is_final_response and not error:
         m.llm_first_token_ms = first_token_ms if first_token_ms is not None else duration_ms
         m.llm_first_content_token_ms = first_content_ms if first_content_ms is not None else duration_ms
+
+
+async def invoke_groq_with_429_guard(
+    coro_factory: Callable[[], Awaitable[T]],
+    *,
+    role: str = "main",
+    is_final_response: bool = False,
+    timeout_s: Optional[float] = None,
+) -> T:
+    """Call Groq once; on 429 with short retry-after retry once, else fail fast and log."""
+    eff_timeout = timeout_s if timeout_s is not None else GROQ_VOICE_TIMEOUT_SECONDS
+    for attempt in range(2):
+        t0 = time.perf_counter()
+        try:
+            res = await asyncio.wait_for(coro_factory(), timeout=eff_timeout)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            usage = extract_usage_from_message(res)
+            record_llm_call(
+                elapsed_ms,
+                role=role,
+                is_final_response=is_final_response,
+                usage=usage or None,
+            )
+            return res
+        except Exception as exc:
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            ra = extract_retry_after_seconds(exc) if is_rate_limit_error(exc) else None
+            record_llm_call(
+                elapsed_ms,
+                role=role,
+                is_final_response=False,
+                error=type(exc).__name__,
+                retry_after_s=ra,
+            )
+            if (
+                attempt == 0
+                and is_rate_limit_error(exc)
+                and ra is not None
+                and 0.0 <= ra <= GROQ_RETRY_AFTER_SHORT_MAX_S
+            ):
+                logger.warning("Groq 429 on %s with short retry-after=%.2fs; retrying once", role, ra)
+                m = _current_metrics.get()
+                if m is not None:
+                    m.groq_retries += 1
+                await asyncio.sleep(ra)
+                continue
+            raise
 
 
 async def _on_groq_response(response: httpx.Response) -> None:
@@ -193,9 +331,10 @@ async def _on_groq_response(response: httpx.Response) -> None:
         m.groq_ratelimit = rl
 
 
-def make_groq_async_client() -> httpx.AsyncClient:
+def make_groq_async_client(timeout_seconds: Optional[float] = None) -> httpx.AsyncClient:
     """Create a shared async HTTP client for Groq that logs 429s, retries, and x-ratelimit headers."""
+    t = timeout_seconds if timeout_seconds is not None else GROQ_VOICE_TIMEOUT_SECONDS
     return httpx.AsyncClient(
         event_hooks={"response": [_on_groq_response]},
-        timeout=httpx.Timeout(20.0, connect=5.0),
+        timeout=httpx.Timeout(t, connect=min(3.0, t)),
     )

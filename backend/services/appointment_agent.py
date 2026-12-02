@@ -18,8 +18,15 @@ from api.appointments import (
     reschedule_appointment_record
 )
 
-from config import GROQ_API_KEY, GROQ_MODEL
+from config import (
+    GROQ_API_KEY,
+    GROQ_MAX_RETRIES,
+    GROQ_MODEL,
+    GROQ_REASONING_EFFORT,
+    GROQ_VOICE_TIMEOUT_SECONDS,
+)
 from database.redis import get_redis_client
+from services.perf_metrics import make_groq_async_client
 
 from datetime import datetime, time
 from services.appointment_tools import (
@@ -328,13 +335,16 @@ class AppointmentExtraction(BaseModel):
 # 5. GROQ STRUCTURED OUTPUT
 # ============================================================
 
+_APPT_HTTP_CLIENT = make_groq_async_client()
+
 llm = ChatGroq(
     model=GROQ_MODEL,
     api_key=GROQ_API_KEY,
     temperature=0,
-    # Live voice turns fail fast instead of hanging (SDK default: 10 min).
-    request_timeout=20,
-    max_retries=1,
+    reasoning_effort=GROQ_REASONING_EFFORT,
+    http_async_client=_APPT_HTTP_CLIENT,
+    request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
+    max_retries=GROQ_MAX_RETRIES,
 )
 
 # Use Groq tool/function calling to produce a Pydantic object.

@@ -31,12 +31,19 @@ from api.appointments import (
     get_scheduled_appointments,
     reschedule_appointment_record,
 )
-from config import CONFIRMATION_TTL_SECONDS, GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
+from config import (
+    CONFIRMATION_TTL_SECONDS,
+    GROQ_API_KEY,
+    GROQ_MAX_RETRIES,
+    GROQ_MODEL,
+    GROQ_REASONING_EFFORT,
+    GROQ_VOICE_TIMEOUT_SECONDS,
+)
 from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
 from services.failsafe import classify_confirmation
-from services.perf_metrics import add_metric, make_groq_async_client, record_llm_call
+from services.perf_metrics import add_metric, invoke_groq_with_429_guard, make_groq_async_client
 from services.stt_normalization import parse_spoken_datetime
 
 logger = logging.getLogger(__name__)
@@ -45,19 +52,13 @@ INDIA_TZ = ZoneInfo("Asia/Kolkata")
 CONFIRMATION_STATE_TTL = 600  # 10 minutes
 
 _CRUD_SYSTEM_PROMPT = (
-    "You are a helpful hospital AI voice receptionist.\n"
-    "Understand the caller's natural-language request, identify the intent "
-    "(CREATE, READ, UPDATE, or DELETE), extract structured parameters, and "
-    "call the appropriate predefined backend tool.\n"
+    "You are a hospital AI voice receptionist.\n"
     "Rules:\n"
-    "- Never invent doctor IDs, appointment IDs, or time slots; always look "
-    "them up first with the READ tools.\n"
-    "- For sensitive write operations (booking, rescheduling, cancelling), ALWAYS "
-    "ask the user for explicit confirmation with the details before calling the tool with confirmed=True.\n"
-    "- If the tool returns 'confirmation_required', politely ask the user to confirm the details.\n"
-    "- If the user says 'yes', 'confirm', 'go ahead', call the tool with confirmed=True.\n"
-    "- If the caller asks about their name, allergies, or preferences they told you earlier in conversation history, answer from the conversation history and known facts.\n"
-    "- Reply in 1-3 short spoken sentences. No markdown, lists, emojis, or URLs; write times and dates speakably."
+    "- Never invent doctor IDs, appointment IDs, or slots; look them up with READ tools first.\n"
+    "- Never execute write tools (book/reschedule/cancel) with confirmed=True until the user explicitly confirms. "
+    "If a tool returns 'confirmation_required', ask the user to confirm the details.\n"
+    "- If the caller asks about info they shared earlier (name, allergies, preferences), answer from history/facts.\n"
+    "- Reply in 1-2 short spoken sentences. No markdown, lists, emojis, or URLs; write times and dates speakably."
 )
 
 
@@ -741,11 +742,11 @@ async def run_crud_agent_turn(
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.2,
-        max_tokens=300,
+        max_tokens=200,
         reasoning_effort=GROQ_REASONING_EFFORT,
         http_async_client=_CRUD_HTTP_CLIENT,
-        request_timeout=20,
-        max_retries=1,
+        request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
+        max_retries=GROQ_MAX_RETRIES,
     ).bind_tools(tools)
 
     system_prompt = _CRUD_SYSTEM_PROMPT
@@ -782,17 +783,14 @@ async def run_crud_agent_turn(
     messages.append(HumanMessage(content=transcript))
 
     for _ in range(max_iterations):
-        llm_t0 = _time.perf_counter()
-        ai_msg = await llm.ainvoke(messages)
-        elapsed_ms = (_time.perf_counter() - llm_t0) * 1000.0
+        ai_msg = await invoke_groq_with_429_guard(
+            lambda: llm.ainvoke(messages),
+            role="tool_loop",
+            is_final_response=False,
+        )
         messages.append(ai_msg)
 
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
-        record_llm_call(
-            elapsed_ms,
-            role="tool_loop" if tool_calls else "main",
-            is_final_response=(not tool_calls),
-        )
         if not tool_calls:
             return str(ai_msg.content or "").strip()
 

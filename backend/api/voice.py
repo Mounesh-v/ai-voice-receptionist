@@ -22,6 +22,8 @@ from services.failsafe import (
 )
 from services.memory.updater import schedule_memory_update
 from services.orchestrator import flush_conversation_checkpoint, run_turn_stream
+from services.prerecorded_audio import get_manifest_text, load_prerecorded_pcm
+from services.rate_limiter import RateLimitBusyError, SessionRateGuard, get_capacity_state
 from services.perf_metrics import (
     add_metric,
     reset_turn_metrics,
@@ -43,6 +45,12 @@ from services.conversation_memory import (
     end_conversation,
 )
 router = APIRouter()
+
+
+@router.get("/api/voice/capacity")
+async def voice_capacity_status():
+    """Expose current active calls, 60s token budget, and daily request guard status."""
+    return get_capacity_state().snapshot()
 
 SETTLE_SECONDS = 0.4
 
@@ -86,23 +94,44 @@ async def voice(websocket: WebSocket):
         await websocket.close(code=1008, reason="Authentication required")
         return
 
+    # Language the caller chose in the UI (?lang=hi-IN). Used for speech
+    # recognition, the AI reply and the voice, instead of auto-detection.
+    selected_language = speakable_language(
+        websocket.query_params.get("lang")
+    )
+
+    # Admission control: reject politely if MAX_ACTIVE_CALLS is reached.
+    cap_state = get_capacity_state()
+    if not await cap_state.try_acquire_call_slot():
+        busy_text = get_manifest_text("busy", selected_language)
+        await websocket.accept()
+        with contextlib.suppress(Exception):
+            await websocket.send_text(json.dumps({
+                "type": "ai_response",
+                "response": busy_text,
+                "language": selected_language,
+                "busy": True,
+            }))
+            pcm = load_prerecorded_pcm("busy", selected_language)
+            if pcm:
+                await websocket.send_bytes(pcm)
+            await websocket.send_text(json.dumps({"type": "ai_done"}))
+        await websocket.close(code=1013, reason="Server busy")
+        return
+
     try:
         conversation_id = await run_in_threadpool(
             start_conversation,
             str(current_user["user_id"]),
         )
     except Exception as error:
+        await cap_state.release_call_slot()
         print("Could not start conversation:", repr(error))
         await websocket.close(
             code=1011,
             reason="Conversation storage unavailable",
         )
         return
-    # Language the caller chose in the UI (?lang=hi-IN). Used for speech
-    # recognition, the AI reply and the voice, instead of auto-detection.
-    selected_language = speakable_language(
-        websocket.query_params.get("lang")
-    )
     print(f"Appointment conversation ID: {conversation_id}")
     print(f"Selected language: {selected_language}")
     print(
@@ -110,6 +139,7 @@ async def voice(websocket: WebSocket):
     )
 
     await websocket.accept()
+    session_guard = SessionRateGuard()
 
     print("Browser WebSocket connected")
     _bg_tasks: set[asyncio.Task] = set()
@@ -543,7 +573,13 @@ async def voice(websocket: WebSocket):
                             with contextlib.suppress(BaseException):
                                 await llm_task
                         if not generated_parts and not final_answer_holder[0]:
-                            fb_text = get_localized_prompt(ERROR_FALLBACK_PROMPTS, caller_language)
+                            if isinstance(turn_err, RateLimitBusyError):
+                                clip_key = "daily_limit" if turn_err.reason == "daily_limit" else "busy"
+                                fb_text = get_manifest_text(clip_key, caller_language)
+                                state["fallback_clip_key"] = clip_key
+                            else:
+                                fb_text = get_localized_prompt(ERROR_FALLBACK_PROMPTS, caller_language)
+                                state["fallback_clip_key"] = "fallback"
                             final_answer_holder[0] = fb_text
                             generated_parts.append(fb_text)
                             await send_json({
@@ -582,10 +618,16 @@ async def voice(websocket: WebSocket):
 
                     # Never end a turn silently if TTS failed to produce any bytes.
                     if state["bytes"] == 0:
-                        pre_chunks = get_pre_synth_chunks("error", reply_language)
-                        for ch in pre_chunks:
-                            state["bytes"] += len(ch)
-                            await websocket.send_bytes(ch)
+                        clip_key = state.get("fallback_clip_key") or "fallback"
+                        disk_pcm = load_prerecorded_pcm(clip_key, reply_language)
+                        if disk_pcm:
+                            state["bytes"] += len(disk_pcm)
+                            await websocket.send_bytes(disk_pcm)
+                        else:
+                            pre_chunks = get_pre_synth_chunks("error", reply_language)
+                            for ch in pre_chunks:
+                                state["bytes"] += len(ch)
+                                await websocket.send_bytes(ch)
 
                     print(f"[LATENCY] Total turn: {time.perf_counter() - turn_started:.3f}s")
 
@@ -618,6 +660,7 @@ async def voice(websocket: WebSocket):
                 finally:
                     metrics.total_ms = (time.perf_counter() - turn_started) * 1000.0
                     metrics.log_json()
+                    print(f"[CAPACITY] {json.dumps(get_capacity_state().snapshot())}", flush=True)
                     reset_turn_metrics(metrics_token)
 
                     audio_playing.clear()
@@ -635,6 +678,25 @@ async def voice(websocket: WebSocket):
                     transcript, language, stt_ms, canned_reply = (
                         await turn_queue.get()
                     )
+
+                    guard_status = session_guard.check_and_record()
+                    if guard_status == "duration_exceeded":
+                        bye_text = get_manifest_text("goodbye", language)
+                        await send_json({
+                            "type": "ai_response",
+                            "response": bye_text,
+                            "language": language,
+                            "session_ended": "max_duration",
+                        })
+                        pcm = load_prerecorded_pcm("goodbye", language)
+                        if pcm:
+                            await websocket.send_bytes(pcm)
+                        await send_json({"type": "ai_done"})
+                        with contextlib.suppress(Exception):
+                            await websocket.close(code=1000, reason="Max call duration reached")
+                        return
+                    if guard_status == "too_fast" and canned_reply is None:
+                        canned_reply = "Please wait a moment before speaking again."
 
                     try:
 
@@ -775,6 +837,7 @@ async def voice(websocket: WebSocket):
                 })
             )
     finally:
+        await cap_state.release_call_slot()
         with contextlib.suppress(Exception):
             await flush_conversation_checkpoint(conversation_id)
         try:

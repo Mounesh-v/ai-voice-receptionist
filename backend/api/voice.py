@@ -249,8 +249,21 @@ async def voice(websocket: WebSocket):
                 """
                 Sarvam STT events -> barge-in + finished transcripts.
                 """
+                nonlocal speech_started_at
+                try:
+                    async for event in stt.events():
+                        await _handle_stt_event(event)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as stt_err:
+                    print(f"[STT] stream ended ({type(stt_err).__name__}): {stt_err!r}")
+                    # Wait until WebSocket disconnects so text_input turns are not aborted mid-graph.
+                    while True:
+                        await asyncio.sleep(60)
 
-                async for event in stt.events():
+            async def _handle_stt_event(event: dict):
+                nonlocal speech_started_at
+                for _ in (0,):
 
                     event_type = event["type"]
 
@@ -436,6 +449,7 @@ async def voice(websocket: WebSocket):
                                 "turn_id": turn_id,
                             })
                             for ready in buf.push(delta):
+                                state["handoff_at"] = state.get("handoff_at") or time.perf_counter()
                                 await text_queue.put((ready, reply_lang_holder[0]))
                         elif ev["type"] == "final":
                             reply_lang_holder[0] = ev.get("reply_language") or caller_language

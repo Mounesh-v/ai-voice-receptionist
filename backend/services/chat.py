@@ -16,11 +16,13 @@ from config import (
 from services.perf_metrics import (
     extract_retry_after_seconds,
     extract_usage_from_message,
+    get_groq_http_client,
     get_turn_metrics,
     invoke_groq_with_429_guard,
+    is_connection_error,
     is_rate_limit_error,
-    make_groq_async_client,
     record_llm_call,
+    reset_groq_http_client,
 )
 from services.rag import retrieve_business_context
 
@@ -36,18 +38,18 @@ SYSTEM_PROMPT = (
     "No markdown, lists, emojis, or URLs. Write numbers, times, and dates speakably (e.g. 'ten thirty AM', 'October tenth')."
 )
 
-_CHAT_HTTP_CLIENT = make_groq_async_client()
-
-llm = ChatGroq(
-    model=GROQ_MODEL,
-    api_key=GROQ_API_KEY,
-    temperature=0.3,
-    max_tokens=CHAT_MAX_TOKENS,
-    reasoning_effort=GROQ_REASONING_EFFORT,
-    http_async_client=_CHAT_HTTP_CLIENT,
-    request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
-    max_retries=GROQ_MAX_RETRIES,
-)
+def _get_chat_llm() -> ChatGroq:
+    """Create a ChatGroq instance bound to the current event loop's live httpx client."""
+    return ChatGroq(
+        model=GROQ_MODEL,
+        api_key=GROQ_API_KEY,
+        temperature=0.3,
+        max_tokens=CHAT_MAX_TOKENS,
+        reasoning_effort=GROQ_REASONING_EFFORT,
+        http_async_client=get_groq_http_client(),
+        request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
+        max_retries=GROQ_MAX_RETRIES,
+    )
 
 
 MEMORY_INSTRUCTIONS = (
@@ -148,7 +150,7 @@ async def generate_response(
     )
 
     result = await invoke_groq_with_429_guard(
-        lambda: llm.ainvoke(lc_messages),
+        lambda: _get_chat_llm().ainvoke(lc_messages),
         role="main",
         is_final_response=True,
     )
@@ -180,8 +182,9 @@ async def stream_response(
         yielded_any = False
 
         try:
+            active_llm = _get_chat_llm()
             async with asyncio.timeout(GROQ_VOICE_TIMEOUT_SECONDS):
-                async for chunk in llm.astream(lc_messages):
+                async for chunk in active_llm.astream(lc_messages):
                     now_ms = (time.perf_counter() - llm_t0) * 1000.0
                     if first_tok_ms is None:
                         first_tok_ms = now_ms
@@ -221,6 +224,16 @@ async def stream_response(
                 error=type(exc).__name__,
                 retry_after_s=ra,
             )
+            if (
+                attempt == 0
+                and not yielded_any
+                and is_connection_error(exc)
+            ):
+                reset_groq_http_client()
+                m = get_turn_metrics()
+                if m is not None:
+                    m.groq_retries += 1
+                continue
             if (
                 attempt == 0
                 and not yielded_any

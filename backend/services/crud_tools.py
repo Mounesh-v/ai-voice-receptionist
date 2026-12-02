@@ -43,7 +43,7 @@ from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
 from services.failsafe import classify_confirmation
-from services.perf_metrics import add_metric, invoke_groq_with_429_guard, make_groq_async_client
+from services.perf_metrics import add_metric, get_groq_http_client, invoke_groq_with_429_guard
 from services.stt_normalization import normalize_transcript, parse_spoken_datetime
 
 logger = logging.getLogger(__name__)
@@ -702,7 +702,7 @@ def build_hospital_crud_tools(
 # Groq GPT-OSS-120B Tool-Calling Turn Runner
 # ---------------------------------------------------------------------------
 
-_CRUD_HTTP_CLIENT = make_groq_async_client()
+
 
 _AVAILABILITY_RE = re.compile(
     r"\b(available|availability|slots?|timings?|schedule)\b|"
@@ -887,18 +887,58 @@ async def run_crud_agent_turn(
     tools = [t for t in all_tools if t.name in allow] if allow else all_tools
     tool_map = {t.name: t for t in tools}
 
-    llm = ChatGroq(
-        model=GROQ_MODEL,
-        api_key=GROQ_API_KEY,
-        temperature=0.2,
-        max_tokens=160,
-        reasoning_effort=GROQ_REASONING_EFFORT,
-        http_async_client=_CRUD_HTTP_CLIENT,
-        request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
-        max_retries=GROQ_MAX_RETRIES,
-    ).bind_tools(tools)
-
     system_prompt = _CRUD_SYSTEM_PROMPT
+
+    # Collapse 2 LLM calls into 0-1 calls by pre-fetching compact context for the routed intent.
+    if not pending and intent_hint in ("cancel", "reschedule") and user_id:
+        t_pre0 = _time.perf_counter()
+        try:
+            appts = await asyncio.to_thread(get_scheduled_appointments, str(user_id))
+            if intent_hint == "cancel" and not appts:
+                return "You don't have any upcoming scheduled appointments to cancel. How else can I help you?"
+            if appts:
+                compact_appts = [
+                    {
+                        "appointment_id": str(a.get("id") or a.get("_id") or ""),
+                        "doctor_name": a.get("doctor_name"),
+                        "date": a.get("appointment_date"),
+                        "time": a.get("appointment_time"),
+                    }
+                    for a in appts[:5]
+                ]
+                system_prompt += f"\n\nCALLER'S SCHEDULED APPOINTMENTS:\n{json.dumps(compact_appts)}"
+        except Exception:
+            pass
+        finally:
+            add_metric("mongo_ms", (_time.perf_counter() - t_pre0) * 1000.0)
+    elif not pending and intent_hint == "booking":
+        t_pre0 = _time.perf_counter()
+        try:
+            db = get_db()
+            if db is not None:
+                docs = list(db["doctors"].find({"available": True}, {"name": 1, "specialization": 1}).limit(8))
+                if docs:
+                    compact_docs = [
+                        {"doctor_id": str(d["_id"]), "name": d.get("name"), "specialization": d.get("specialization")}
+                        for d in docs
+                    ]
+                    system_prompt += f"\n\nAVAILABLE DOCTORS:\n{json.dumps(compact_docs)}"
+        except Exception:
+            pass
+        finally:
+            add_metric("mongo_ms", (_time.perf_counter() - t_pre0) * 1000.0)
+
+    def _make_bound_crud_llm():
+        return ChatGroq(
+            model=GROQ_MODEL,
+            api_key=GROQ_API_KEY,
+            temperature=0.2,
+            max_tokens=160,
+            reasoning_effort=GROQ_REASONING_EFFORT,
+            http_async_client=get_groq_http_client(),
+            request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,
+            max_retries=GROQ_MAX_RETRIES,
+        ).bind_tools(tools)
     fact_lines = [f"- {f}" for f in (facts or []) if str(f).strip()]
     if fact_lines:
         system_prompt += (
@@ -933,7 +973,7 @@ async def run_crud_agent_turn(
 
     for _ in range(max_iterations):
         ai_msg = await invoke_groq_with_429_guard(
-            lambda: llm.ainvoke(messages),
+            lambda: _make_bound_crud_llm().ainvoke(messages),
             role="tool_loop",
             is_final_response=False,
         )

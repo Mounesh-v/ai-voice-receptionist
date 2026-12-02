@@ -77,6 +77,7 @@ class TurnMetrics:
     text_done_ms: Optional[float] = None
     last_audio_ms: Optional[float] = None
     tool_exec_ms: float = 0.0
+    whole_graph_ms: float = 0.0
     graph_transition_ms: float = 0.0
     tool_to_tts_handoff_ms: float = 0.0
     total_ms: float = 0.0
@@ -124,6 +125,7 @@ class TurnMetrics:
             "text_done_ms": _r(self.text_done_ms),
             "last_audio_ms": _r(self.last_audio_ms),
             "tool_exec_ms": round(self.tool_exec_ms, 2),
+            "whole_graph_ms": round(self.whole_graph_ms, 2),
             "graph_transition_ms": round(self.graph_transition_ms, 2),
             "tool_to_tts_handoff_ms": round(self.tool_to_tts_handoff_ms, 2),
             "total_ms": round(self.total_ms, 2),
@@ -235,6 +237,52 @@ def is_rate_limit_error(exc: BaseException) -> bool:
     return "429" in str(exc) or "rate_limit" in str(exc).lower()
 
 
+def is_connection_error(exc: BaseException) -> bool:
+    """True for transient socket/loop/pool connection errors (not 429s or timeouts)."""
+    if is_rate_limit_error(exc):
+        return False
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException)):
+        return False
+    name = type(exc).__name__
+    if name in ("APIConnectionError", "ConnectError", "RemoteProtocolError", "ReadError", "WriteError"):
+        return True
+    if isinstance(exc, (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)):
+        return True
+    msg = str(exc).lower()
+    return "event loop is closed" in msg or "connection error" in msg or "server disconnected" in msg
+
+
+_GROQ_CLIENTS_BY_LOOP: dict[int, httpx.AsyncClient] = {}
+
+
+def get_groq_http_client(timeout_seconds: Optional[float] = None) -> httpx.AsyncClient:
+    """Return a live httpx.AsyncClient bound to the current running event loop."""
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        loop_id = 0
+    existing = _GROQ_CLIENTS_BY_LOOP.get(loop_id)
+    if existing is not None and not existing.is_closed:
+        return existing
+    client = make_groq_async_client(timeout_seconds)
+    _GROQ_CLIENTS_BY_LOOP[loop_id] = client
+    return client
+
+
+def reset_groq_http_client() -> None:
+    """Drop the current loop's pooled Groq httpx.AsyncClient so the next call recreates it."""
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        loop_id = 0
+    old = _GROQ_CLIENTS_BY_LOOP.pop(loop_id, None)
+    if old is not None and not old.is_closed:
+        try:
+            asyncio.get_running_loop().create_task(old.aclose())
+        except Exception:
+            pass
+
+
 def record_llm_call(
     duration_ms: float,
     *,
@@ -310,6 +358,16 @@ async def invoke_groq_with_429_guard(
                 error=type(exc).__name__,
                 retry_after_s=ra,
             )
+            if (
+                attempt == 0
+                and is_connection_error(exc)
+            ):
+                logger.warning("Groq connection error on %s (%s); recreating client and retrying once", role, type(exc).__name__)
+                reset_groq_http_client()
+                m = _current_metrics.get()
+                if m is not None:
+                    m.groq_retries += 1
+                continue
             if (
                 attempt == 0
                 and is_rate_limit_error(exc)

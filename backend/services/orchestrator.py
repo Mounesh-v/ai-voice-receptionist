@@ -984,6 +984,7 @@ async def run_turn_stream(
                             yield {"type": "token", "delta": final_response}
 
         graph_total_ms = (time.perf_counter() - t_graph0) * 1000.0
+        metrics.whole_graph_ms = graph_total_ms
         accounted = (
             metrics.checkpoint_load_ms
             + metrics.checkpoint_save_ms

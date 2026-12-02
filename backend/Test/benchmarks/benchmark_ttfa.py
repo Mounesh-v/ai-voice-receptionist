@@ -86,6 +86,7 @@ STAGE_FIELDS = [
     "redis_ms",
     "mongo_ms",
     "tool_exec_ms",
+    "whole_graph_ms",
     "graph_transition_ms",
     "tool_to_tts_handoff_ms",
     "embedding_ms",
@@ -190,8 +191,15 @@ def run_benchmark(
                             audio_bytes = 0
                             ai_text = ""
                             ws_err = False
+                            _NOVEL_QUESTIONS = [
+                                "Do you offer wheelchair assistance and ambulance pickup near the main gate?",
+                                "Are MRI and CT scan reports available online on Sundays?",
+                                "Can family members stay overnight in the general ward?",
+                                "Do you accept cashless health insurance for maternity admissions?",
+                                "Is there a pediatric vaccination clinic open on Saturday mornings?",
+                            ]
                             query_text = (
-                                f"{item['text']} (case {run_idx})"
+                                _NOVEL_QUESTIONS[(run_idx - 1) % len(_NOVEL_QUESTIONS)]
                                 if item["name"] == "novel_uncached"
                                 else item["text"]
                             )
@@ -226,6 +234,7 @@ def run_benchmark(
                             perf["audio_bytes"] = audio_bytes
                             perf["response_len"] = len(ai_text)
                             perf["succeeded"] = audio_bytes > 0 and not ws_err
+                            perf["text_succeeded"] = len(ai_text) > 0 and not ws_err
                             records.append(perf)
                             print(
                                 f"[{item['name']:20s}] run={run_idx} lang={lang} route={perf.get('route','?'):14s} "
@@ -360,7 +369,9 @@ def run_benchmark(
 
     total_turns = len(records)
     succeeded_turns = sum(1 for r in records if (r.get("audio_bytes") or 0) > 0)
+    text_succeeded_turns = sum(1 for r in records if (r.get("response_len") or 0) > 0)
     success_rate = round((succeeded_turns / total_turns) * 100.0, 2) if total_turns else 0.0
+    text_success_rate = round((text_succeeded_turns / total_turns) * 100.0, 2) if total_turns else 0.0
 
     per_turn_type: dict[str, dict] = {}
     for r in records:
@@ -383,7 +394,11 @@ def run_benchmark(
             "last_audio_p50_ms": percentile(la_vals, 50),
         }
 
-    print(f"\n=== {label.upper()} SUMMARY (p50 / p95 ms) | success_rate={success_rate}% ({succeeded_turns}/{total_turns}) ===")
+    print(
+        f"\n=== {label.upper()} SUMMARY (p50 / p95 ms) | "
+        f"audio_success={success_rate}% ({succeeded_turns}/{total_turns}) | "
+        f"text_success={text_success_rate}% ({text_succeeded_turns}/{total_turns}) ==="
+    )
     for field, stats in summary.items():
         if stats["count"]:
             print(f"  {field:32s}: p50={stats['p50']}  p95={stats['p95']}  (n={stats['count']})")

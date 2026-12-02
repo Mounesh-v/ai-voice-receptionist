@@ -125,52 +125,53 @@ export default function MyAppointmentsView({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">My Appointments</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            View upcoming consultations, check your history, reschedule or cancel visits.
+          <h2 className="text-lg font-medium text-foreground">My appointments</h2>
+          <p className="mt-1 text-sm text-muted">
+            Upcoming consultations, visit history, rescheduling, and cancellations
           </p>
         </div>
       </div>
 
-      {/* Action feedback alert */}
       {actionFeedback && (
         <div
-          className={`flex items-center gap-2 rounded-xl p-3 text-xs font-medium ${
+          role="status"
+          className={`flex items-center gap-2 rounded-lg border p-3 text-xs font-medium ${
             actionFeedback.type === "success"
-              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-              : "bg-red-50 text-red-700 border border-red-200"
+              ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
+              : "border-red-200 bg-red-50 text-red-800"
           }`}
         >
           {actionFeedback.type === "success" ? (
-            <CheckCircle className="h-4 w-4 shrink-0" />
+            <CheckCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           ) : (
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           )}
           <span>{actionFeedback.text}</span>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex items-center gap-2 border-b border-border pb-3">
         <button
+          type="button"
           onClick={() => setActiveTab("upcoming")}
-          className={`rounded-xl px-5 py-2 text-xs font-bold transition-all ${
+          className={`h-9 rounded-lg px-4 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
             activeTab === "upcoming"
-              ? "bg-blue-600 text-white shadow-xs"
-              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              ? "bg-accent text-white"
+              : "bg-card border border-border text-text hover:bg-surface-raised"
           }`}
         >
           Upcoming ({upcomingList.length})
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab("history")}
-          className={`rounded-xl px-5 py-2 text-xs font-bold transition-all ${
+          className={`h-9 rounded-lg px-4 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
             activeTab === "history"
-              ? "bg-blue-600 text-white shadow-xs"
-              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              ? "bg-accent text-white"
+              : "bg-card border border-border text-text hover:bg-surface-raised"
           }`}
         >
           History ({historyList.length})
@@ -178,18 +179,18 @@ export default function MyAppointmentsView({
       </div>
 
       {/* Appointments Table Card */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-4 px-6">Doctor / Specialization</th>
-                <th className="py-4 px-6">Date & Time</th>
-                <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Action</th>
+              <tr className="border-b border-border bg-background text-xs font-medium text-muted">
+                <th className="px-6 py-3.5">Doctor / Specialization</th>
+                <th className="px-6 py-3.5">Date & time</th>
+                <th className="px-6 py-3.5">Status</th>
+                <th className="px-6 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-border text-xs">
               {displayedList.length > 0 ? (
                 displayedList.map((apt) => {
                   const docInfo = doctorsMap[apt.doctor_id] || {};
@@ -198,63 +199,64 @@ export default function MyAppointmentsView({
                   const { dateStr, timeStr } = formatDateTime(apt.appointment_start);
 
                   return (
-                    <tr key={apt.appointment_id} className="hover:bg-slate-50/50 transition">
-                      <td className="py-4 px-6">
+                    <tr key={apt.appointment_id} className="transition-colors hover:bg-background/60">
+                      <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-700 border border-blue-100">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-xs font-medium text-foreground">
                             {doctorName[0]?.toUpperCase() || "D"}
                           </div>
                           <div>
-                            <p className="font-bold text-slate-900">{doctorName}</p>
-                            <p className="text-[11px] text-slate-500">{department}</p>
+                            <p className="font-medium text-foreground">{doctorName}</p>
+                            <p className="text-xs text-muted">{department}</p>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-4 px-6">
-                        <p className="font-semibold text-slate-800">{dateStr}</p>
-                        <p className="text-[11px] text-slate-500">{timeStr}</p>
+                      <td className="px-6 py-4 font-mono tabular-nums">
+                        <p className="font-medium text-foreground">{dateStr}</p>
+                        <p className="text-muted">{timeStr}</p>
                       </td>
 
-                      <td className="py-4 px-6">
+                      <td className="px-6 py-4">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${
                             apt.status === "scheduled"
-                              ? "bg-blue-50 text-blue-700 border border-blue-200"
+                              ? "border-accent/25 bg-accent/10 text-accent"
                               : apt.status === "completed"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-red-50 text-red-700 border border-red-200"
+                              ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
+                              : "border-red-200 bg-red-50 text-red-700"
                           }`}
                         >
                           {apt.status === "scheduled" ? "Upcoming" : apt.status}
                         </span>
                       </td>
 
-                      <td className="py-4 px-6 text-right space-x-2">
+                      <td className="space-x-3 px-6 py-4 text-right">
                         {activeTab === "upcoming" ? (
                           <>
                             <button
+                              type="button"
                               disabled={actionLoading}
                               onClick={() => {
                                 setRescheduleApt(apt);
                                 const d = new Date(apt.appointment_start);
                                 setNewDate(d.toISOString().split("T")[0]);
                               }}
-                              className="font-bold text-blue-600 hover:text-blue-800 hover:underline disabled:opacity-40"
+                              className="font-medium text-accent hover:underline disabled:opacity-40"
                             >
                               Reschedule
                             </button>
-                            <span className="text-slate-300">|</span>
                             <button
+                              type="button"
                               disabled={actionLoading}
                               onClick={() => handleCancelAppointment(apt.appointment_id)}
-                              className="font-bold text-red-600 hover:text-red-800 hover:underline disabled:opacity-40"
+                              className="font-medium text-red-700 hover:underline disabled:opacity-40"
                             >
                               Cancel
                             </button>
                           </>
                         ) : (
-                          <span className="text-slate-400 font-medium">Archived</span>
+                          <span className="text-muted">Archived</span>
                         )}
                       </td>
                     </tr>
@@ -262,8 +264,8 @@ export default function MyAppointmentsView({
                 })
               ) : (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400 text-xs">
-                    No {activeTab === "upcoming" ? "upcoming" : "past"} appointments found.
+                  <td colSpan={4} className="py-12 text-center text-sm text-muted">
+                    No {activeTab === "upcoming" ? "upcoming" : "past"} appointments
                   </td>
                 </tr>
               )}
@@ -274,37 +276,33 @@ export default function MyAppointmentsView({
 
       {/* Reschedule Modal */}
       {rescheduleApt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900">
-              Reschedule Appointment
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/40 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-lg">
+            <h3 className="text-base font-medium text-foreground">
+              Reschedule appointment
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Select a new date and time for consultation.
+            <p className="mt-1 text-xs text-muted">
+              Select a new date and time
             </p>
 
             <form onSubmit={handleRescheduleSubmit} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700">
-                  New Date
-                </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-text">New date</span>
                 <input
                   type="date"
                   value={newDate}
                   min={new Date().toISOString().split("T")[0]}
                   onChange={(e) => setNewDate(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-800"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-xs tabular-nums text-foreground focus:border-accent focus:outline-none"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700">
-                  New Time
-                </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-text">New time</span>
                 <select
                   value={newTime}
                   onChange={(e) => setNewTime(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-800"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-xs tabular-nums text-foreground focus:border-accent focus:outline-none"
                 >
                   <option value="09:00">09:00 AM</option>
                   <option value="09:30">09:30 AM</option>
@@ -318,28 +316,28 @@ export default function MyAppointmentsView({
                   <option value="15:30">03:30 PM</option>
                   <option value="16:00">04:00 PM</option>
                 </select>
-              </div>
+              </label>
 
               <div className="mt-6 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setRescheduleApt(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  className="h-9 rounded-lg border border-border bg-card px-4 text-xs font-medium text-text transition-colors hover:bg-surface-raised"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+                  className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-xs font-medium text-white transition-colors hover:bg-[#09565e] disabled:opacity-50"
                 >
                   {actionLoading ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Saving...</span>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                      <span>Saving</span>
                     </>
                   ) : (
-                    <span>Save Changes</span>
+                    <span>Save changes</span>
                   )}
                 </button>
               </div>

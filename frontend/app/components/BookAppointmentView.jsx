@@ -190,163 +190,139 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Header */}
+    <div className="max-w-4xl space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Book Appointment</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Select department, choose a specialized physician, and pick your preferred time slot.
+        <h2 className="text-lg font-medium text-foreground">Book appointment</h2>
+        <p className="mt-1 text-sm text-muted">
+          Choose a department, physician, date, and available time slot
         </p>
       </div>
 
       {bookedDetails ? (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-8 text-center shadow-xs">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-            <CheckCircle className="h-8 w-8" />
+        <div className="rounded-2xl border border-emerald-700/20 bg-card p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+            <CheckCircle className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" />
           </div>
-          <h3 className="mt-4 text-xl font-bold text-slate-900">
-            Booking Confirmed!
+          <h3 className="mt-4 text-lg font-medium text-foreground">
+            Appointment confirmed
           </h3>
-          <p className="mt-1 text-sm text-slate-600">
-            Your appointment has been registered with City Care Hospital.
+          <p className="mt-1 text-sm text-muted">
+            Your visit is scheduled with City Care Hospital
           </p>
 
-          <div className="mx-auto mt-6 max-w-md rounded-xl bg-white p-5 text-left border border-emerald-100 shadow-xs space-y-2.5">
-            <div className="flex justify-between text-xs border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Booking ID</span>
-              <span className="font-bold text-slate-800">{bookedDetails.id}</span>
+          <div className="mx-auto mt-6 max-w-md space-y-2.5 rounded-xl border border-border bg-background p-5 text-left">
+            <div className="flex justify-between border-b border-border pb-2 text-xs">
+              <span className="text-muted">Booking ID</span>
+              <span className="font-mono font-medium text-foreground">{bookedDetails.id}</span>
             </div>
-            <div className="flex justify-between text-xs border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Physician</span>
-              <span className="font-bold text-slate-800">{bookedDetails.doctor}</span>
+            <div className="flex justify-between border-b border-border pb-2 text-xs">
+              <span className="text-muted">Physician</span>
+              <span className="font-medium text-foreground">{bookedDetails.doctor}</span>
             </div>
-            <div className="flex justify-between text-xs border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Department</span>
-              <span className="font-bold text-slate-800">{bookedDetails.department}</span>
+            <div className="flex justify-between border-b border-border pb-2 text-xs">
+              <span className="text-muted">Department</span>
+              <span className="font-medium text-foreground">{bookedDetails.department}</span>
             </div>
             <div className="flex justify-between text-xs">
-              <span className="text-slate-500">Scheduled For</span>
-              <span className="font-bold text-blue-600">
-                {bookedDetails.date} at {bookedDetails.time}
+              <span className="text-muted">Scheduled for</span>
+              <span className="font-mono font-medium tabular-nums text-accent">
+                {bookedDetails.date} · {bookedDetails.time}
               </span>
             </div>
           </div>
 
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-6 flex justify-center">
             <button
+              type="button"
               onClick={() => {
                 setBookedDetails(null);
                 setReason("");
               }}
-              className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700"
+              className="h-10 rounded-lg bg-accent px-5 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              Book Another Appointment
+              Book another appointment
             </button>
           </div>
         </div>
       ) : (
         <form
           onSubmit={handleBooking}
-          className="grid grid-cols-1 gap-6 lg:grid-cols-12 rounded-2xl border border-slate-200 bg-white p-8 shadow-xs"
+          className="grid grid-cols-1 gap-6 rounded-2xl border border-border bg-card p-6 sm:p-8 lg:grid-cols-12"
         >
           {/* Left Fields */}
-          <div className="lg:col-span-6 space-y-5">
-            {/* Department */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                Department
-              </label>
-              <div className="relative mt-1.5">
-                <select
-                  value={selectedDept}
-                  onChange={(e) => setSelectedDept(e.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-hidden"
-                >
-                  {departments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-                  ▼
-                </div>
-              </div>
-            </div>
+          <div className="space-y-5 lg:col-span-6">
+            <label className="block">
+              <span className="block text-xs font-medium text-text">Department</span>
+              <select
+                value={selectedDept}
+                onChange={(e) => setSelectedDept(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 text-sm text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none"
+              >
+                {departments.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-            {/* Doctor */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                Doctor
-              </label>
-              <div className="relative mt-1.5">
-                <select
-                  value={selectedDoctorId}
-                  onChange={(e) => setSelectedDoctorId(e.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-hidden"
-                >
-                  {filteredDoctors.map((doc) => (
-                    <option key={doc.doctor_id} value={doc.doctor_id}>
-                      {doc.name} {doc.specialization ? `(${doc.specialization})` : ""}
-                    </option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-                  ▼
-                </div>
-              </div>
-            </div>
+            <label className="block">
+              <span className="block text-xs font-medium text-text">Doctor</span>
+              <select
+                value={selectedDoctorId}
+                onChange={(e) => setSelectedDoctorId(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 text-sm text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none"
+              >
+                {filteredDoctors.map((doc) => (
+                  <option key={doc.doctor_id} value={doc.doctor_id}>
+                    {doc.name} {doc.specialization ? `(${doc.specialization})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-            {/* Date */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                Date
-              </label>
-              <div className="relative mt-1.5">
-                <input
-                  type="date"
-                  value={selectedDate}
-                  min={new Date().toISOString().split("T")[0]}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-hidden"
-                />
-              </div>
-            </div>
+            <label className="block">
+              <span className="block text-xs font-medium text-text">Date</span>
+              <input
+                type="date"
+                value={selectedDate}
+                min={new Date().toISOString().split("T")[0]}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-sm tabular-nums text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none"
+              />
+            </label>
 
-            {/* Reason */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                Reason / Symptoms (Optional)
-              </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-text">Reason (optional)</span>
               <textarea
                 rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Briefly describe your symptoms or reason for visit..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                placeholder="Briefly describe your reason for visiting"
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none"
               />
-            </div>
+            </label>
           </div>
 
           {/* Right Slots Grid */}
-          <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
+          <div className="flex flex-col justify-between space-y-6 lg:col-span-6">
             <div>
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-slate-700">
-                  Available Time Slots
-                </label>
+                <span className="block text-xs font-medium text-text">
+                  Available time slots
+                </span>
                 {loadingSlots && (
-                  <span className="flex items-center gap-1 text-[11px] text-blue-600">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Checking slots...
+                  <span className="flex items-center gap-1.5 text-xs text-accent">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                    Checking slots
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Choose one available slot for {selectedDate}
+              <p className="mt-0.5 font-mono text-xs tabular-nums text-muted">
+                {selectedDate}
               </p>
 
-              <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto p-1">
+              <div className="mt-4 grid max-h-64 grid-cols-2 gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-3">
                 {availableSlots.length > 0 ? (
                   availableSlots.map((slot) => {
                     const isSelected = selectedSlotTime === slot.start;
@@ -357,48 +333,49 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
                         type="button"
                         disabled={!slot.available}
                         onClick={() => setSelectedSlotTime(slot.start)}
-                        className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-bold transition-all ${
+                        className={`flex h-10 items-center justify-center gap-1.5 rounded-lg border font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           !slot.available
-                            ? "border-slate-100 bg-slate-100/60 text-slate-400 cursor-not-allowed"
+                            ? "cursor-not-allowed border-border bg-surface-raised text-muted opacity-60"
                             : isSelected
-                            ? "border-teal-600 bg-teal-600 text-white shadow-xs shadow-teal-500/20"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:bg-blue-50/40"
+                            ? "border-accent bg-accent text-white"
+                            : "border-border bg-card text-foreground hover:border-accent hover:bg-background"
                         }`}
                       >
-                        <Clock className="h-3.5 w-3.5" />
+                        <Clock className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                         <span>{label}</span>
                       </button>
                     );
                   })
                 ) : (
-                  <div className="col-span-3 py-8 text-center text-xs text-slate-400">
-                    No available time slots on this date.
+                  <div className="col-span-3 rounded-xl border border-dashed border-border py-8 text-center text-xs text-muted">
+                    No available time slots on this date
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Error Message */}
             {errorMessage && (
-              <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700 border border-red-200">
-                <AlertCircle className="h-4 w-4 shrink-0" />
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                 <span>{errorMessage}</span>
               </div>
             )}
 
-            {/* Confirm Booking Button */}
             <button
               type="submit"
               disabled={submitting || !selectedSlotTime}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white shadow-md shadow-blue-500/20 transition hover:bg-blue-700 hover:shadow-lg disabled:opacity-50"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-sm font-medium text-white transition-colors hover:bg-[#09565e] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Reserving Appointment...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Reserving appointment</span>
                 </>
               ) : (
-                <span>Confirm Booking</span>
+                <span>Confirm booking</span>
               )}
             </button>
           </div>

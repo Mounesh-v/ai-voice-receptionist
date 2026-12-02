@@ -1108,6 +1108,8 @@ async def run_turn_stream(
             "selection": selection,
             "resume_booking_line": "",
             "ui_events": [],
+            "escalation_priority": "",
+            "escalation_reason": "",
         }
 
         route = ""
@@ -1189,6 +1191,7 @@ async def run_turn(
     user_name: str = "",
     user_email: str = "",
     user_role: str = "patient",
+    selection: Optional[dict[str, str]] = None,
 ) -> dict:
     """Run one full turn through the LangGraph orchestrator.
 
@@ -1231,6 +1234,8 @@ async def run_turn(
             "selection": selection,
             "resume_booking_line": "",
             "ui_events": [],
+            "escalation_priority": "",
+            "escalation_reason": "",
         }
 
         final_state = await graph.ainvoke(

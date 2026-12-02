@@ -715,30 +715,162 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
     }
   }
 
+  function processUiEvent(data) {
+    if (!data || typeof data !== "object") return;
+
+    if (data.type === "emergency_escalation") {
+      setEmergencyAlert({
+        priority: data.priority || "critical",
+        message: data.message || "Please contact our 24/7 Emergency Desk immediately.",
+        contacts: Array.isArray(data.contacts) ? data.contacts : [],
+      });
+      setBookingSuggestions(null);
+      setShowOtherInput(false);
+      setOtherText("");
+      toast.warning(
+        data.message || "Emergency escalation — immediate contact numbers displayed",
+        { id: "voice-emergency-escalation" },
+      );
+      return;
+    }
+
+    if (data.type === "booking_confirmed") {
+      const apt = data.appointment || data;
+      const aptId = apt.appointment_id || apt.id || "";
+      const doctor = apt.doctor_name || apt.doctor || "Hospital Physician";
+      const dept = apt.department || apt.service || "";
+      const dateTime = apt.date_time || apt.appointment_start || "Scheduled";
+      setConfirmedBooking({ id: aptId, doctor, department: dept, dateTime });
+      toast.success(
+        `Appointment booked with ${doctor}${dept ? ` (${dept})` : ""} for ${dateTime}`,
+        { id: "voice-booking-confirmed" },
+      );
+      if (onBookingConfirmed) onBookingConfirmed(aptId);
+      return;
+    }
+
+    if (data.type === "booking_suggestions" && Array.isArray(data.options)) {
+      setBookingSuggestions(data);
+      setShowOtherInput(false);
+      setOtherText("");
+      return;
+    }
+
+    if (data.type === "booking_suggestions_clear") {
+      setBookingSuggestions(null);
+      setShowOtherInput(false);
+      setOtherText("");
+    }
+  }
+
+  async function sendHttpChatTurn({ transcript = "", selection = null, userEcho = "" }) {
+    if (userEcho) {
+      addMessage("user", userEcho);
+    }
+    setSendingText(true);
+    setAssistantState("thinking");
+
+    try {
+      const res = await apiRequest("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          transcript,
+          language,
+          ...(selection ? { selection } : {}),
+        }),
+      });
+
+      if (!res.ok) {
+        let errDetail = "Unable to reach AI Receptionist.";
+        try {
+          const errJson = await res.json();
+          if (typeof errJson?.detail === "string" && errJson.detail) {
+            errDetail = errJson.detail;
+          }
+        } catch {
+          // ignore json parse failure
+        }
+        throw new Error(errDetail);
+      }
+
+      const data = await res.json();
+      const replyText =
+        data.response || "I am here to help you with City Care Hospital services.";
+      addMessage("ai", replyText);
+
+      if (Array.isArray(data.ui_events)) {
+        for (const ev of data.ui_events) {
+          processUiEvent(ev);
+        }
+      }
+
+      if (
+        (!Array.isArray(data.ui_events) ||
+          !data.ui_events.some((ev) => ev?.type === "booking_confirmed")) &&
+        /appointment.*(?:confirmed|booked|scheduled)/i.test(replyText)
+      ) {
+        toast.success("Appointment booked", { id: "voice-booking-confirmed" });
+        if (onBookingConfirmed) onBookingConfirmed("");
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not reach the AI Receptionist. Please try again.";
+      toast.error(msg, { id: "chat-turn-error" });
+      addMessage("ai", msg);
+    } finally {
+      setSendingText(false);
+      setAssistantState(null);
+    }
+  }
+
   function handleSelectSuggestion(option) {
-    const socket = socketRef.current;
-    if (!bookingSuggestions || !socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(
-      JSON.stringify({
-        type: "select_option",
-        suggestion_id: bookingSuggestions.suggestion_id,
-        option_id: option.id,
-      }),
-    );
+    if (!bookingSuggestions) return;
+    const selectionPayload = {
+      suggestion_id: bookingSuggestions.suggestion_id,
+      option_id: option.id,
+    };
     setBookingSuggestions(null);
     setShowOtherInput(false);
     setOtherText("");
+
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(
+        JSON.stringify({
+          type: "select_option",
+          ...selectionPayload,
+        }),
+      );
+      return;
+    }
+
+    void sendHttpChatTurn({
+      transcript: option.label || "",
+      selection: selectionPayload,
+      userEcho: option.label || "",
+    });
   }
 
   function handleOtherSubmit(e) {
     e.preventDefault();
     const val = otherText.trim();
-    const socket = socketRef.current;
-    if (!val || !socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: "text_input", text: val }));
+    if (!val) return;
     setBookingSuggestions(null);
     setShowOtherInput(false);
     setOtherText("");
+
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "text_input", text: val }));
+      return;
+    }
+
+    void sendHttpChatTurn({
+      transcript: val,
+      userEcho: val,
+    });
   }
 
   function cleanup() {
@@ -820,36 +952,10 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
     }
 
     // Otherwise, send over HTTP /api/chat which uses the same LangGraph orchestrator
-    addMessage("user", userText);
-    setSendingText(true);
-    setAssistantState("thinking");
-
-    try {
-      const res = await apiRequest("/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ transcript: userText, language }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        addMessage(
-          "ai",
-          data.response ||
-            "I am here to help you with City Care Hospital services.",
-        );
-      } else {
-        throw new Error("Chat request failed");
-      }
-    } catch {
-      // Fallback
-      addMessage(
-        "ai",
-        `Thank you for asking about "${userText}". You can click the microphone to talk with me live or ask another question!`,
-      );
-    } finally {
-      setSendingText(false);
-      setAssistantState(null);
-    }
+    await sendHttpChatTurn({
+      transcript: userText,
+      userEcho: userText,
+    });
   };
 
   // The language can only change before a conversation starts.

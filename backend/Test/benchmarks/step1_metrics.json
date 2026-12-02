@@ -1,0 +1,749 @@
+{
+  "label": "step1",
+  "records": [
+    {
+      "turn_id": "aae7983a03bf",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "conversational",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 0.91,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 17.44,
+      "checkpoint_save_ms": 108.53,
+      "redis_ms": 0.88,
+      "mongo_ms": 99.26,
+      "embedding_ms": 0.0,
+      "qdrant_search_ms": 0.0,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 0.0,
+      "memory_qdrant_search_ms": 0.0,
+      "memory_search_ms": 0.0,
+      "memory_search_timed_out": false,
+      "llm_first_token_ms": 551.92,
+      "llm_first_content_token_ms": 558.63,
+      "llm_generation_ms": 576.86,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "main",
+          "first_token_ms": 551.92,
+          "first_content_token_ms": 558.63,
+          "total_ms": 576.86,
+          "usage": {
+            "prompt_tokens": 253,
+            "completion_tokens": 28,
+            "reasoning_tokens": 6
+          }
+        }
+      ],
+      "total_prompt_tokens": 253,
+      "total_completion_tokens": 28,
+      "total_reasoning_tokens": 6,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "996",
+        "x-ratelimit-remaining-tokens": "7506",
+        "x-ratelimit-reset-requests": "5m45.6s",
+        "x-ratelimit-reset-tokens": "3.705s"
+      },
+      "tts_first_audio_ms": 580.02,
+      "ttfa_ms": 1263.91,
+      "total_ms": 6146.78,
+      "name": "greeting",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 214400,
+      "response_len": 53
+    },
+    {
+      "turn_id": "43e82b722239",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "conversational",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1.14,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 19.35,
+      "checkpoint_save_ms": 452.35,
+      "redis_ms": 1.11,
+      "mongo_ms": 11.5,
+      "embedding_ms": 0.0,
+      "qdrant_search_ms": 0.0,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 0.0,
+      "memory_qdrant_search_ms": 0.0,
+      "memory_search_ms": 0.0,
+      "memory_search_timed_out": false,
+      "llm_first_token_ms": 456.28,
+      "llm_first_content_token_ms": 512.49,
+      "llm_generation_ms": 537.36,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "main",
+          "first_token_ms": 456.28,
+          "first_content_token_ms": 512.49,
+          "total_ms": 537.36,
+          "usage": {
+            "prompt_tokens": 306,
+            "completion_tokens": 32,
+            "reasoning_tokens": 13
+          }
+        }
+      ],
+      "total_prompt_tokens": 306,
+      "total_completion_tokens": 32,
+      "total_reasoning_tokens": 13,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "994",
+        "x-ratelimit-remaining-tokens": "7689",
+        "x-ratelimit-reset-requests": "8m38.4s",
+        "x-ratelimit-reset-tokens": "2.332s"
+      },
+      "tts_first_audio_ms": 226.91,
+      "ttfa_ms": 889.99,
+      "total_ms": 4387.78,
+      "name": "thanks",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 148160,
+      "response_len": 41
+    },
+    {
+      "turn_id": "6c6df4a703b5",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "rag",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1.83,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 5.16,
+      "checkpoint_save_ms": 236.32,
+      "redis_ms": 1.74,
+      "mongo_ms": 11.65,
+      "embedding_ms": 964.31,
+      "qdrant_search_ms": 717.21,
+      "rag_embedding_ms": 484.99,
+      "rag_qdrant_search_ms": 342.34,
+      "memory_embedding_ms": 479.32,
+      "memory_qdrant_search_ms": 374.87,
+      "memory_search_ms": 610.59,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": 480.76,
+      "llm_first_content_token_ms": 520.42,
+      "llm_generation_ms": 570.85,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "main",
+          "first_token_ms": 480.76,
+          "first_content_token_ms": 520.42,
+          "total_ms": 570.85,
+          "usage": {
+            "prompt_tokens": 395,
+            "completion_tokens": 42,
+            "reasoning_tokens": 10
+          }
+        }
+      ],
+      "total_prompt_tokens": 395,
+      "total_completion_tokens": 42,
+      "total_reasoning_tokens": 10,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "992",
+        "x-ratelimit-remaining-tokens": "7573",
+        "x-ratelimit-reset-requests": "11m31.2s",
+        "x-ratelimit-reset-tokens": "3.202s"
+      },
+      "tts_first_audio_ms": 248.39,
+      "ttfa_ms": 2273.06,
+      "total_ms": 9796.04,
+      "name": "rag_hospital_info",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 341376,
+      "response_len": 96
+    },
+    {
+      "turn_id": "79354efcfa41",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "crud",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 2630.35,
+      "intent_llm_ms": 835.76,
+      "intent_llm_used": true,
+      "checkpoint_load_ms": 8.42,
+      "checkpoint_save_ms": 5544.31,
+      "redis_ms": 0.95,
+      "mongo_ms": 34.37,
+      "embedding_ms": 674.32,
+      "qdrant_search_ms": 1084.15,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 674.32,
+      "memory_qdrant_search_ms": 1084.15,
+      "memory_search_ms": 608.12,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": null,
+      "llm_first_content_token_ms": null,
+      "llm_generation_ms": 793.88,
+      "llm_calls_count": 2,
+      "llm_calls": [
+        {
+          "role": "intent",
+          "first_token_ms": 835.76,
+          "first_content_token_ms": 835.76,
+          "total_ms": 835.76
+        },
+        {
+          "role": "tool_loop",
+          "first_token_ms": 431.13,
+          "first_content_token_ms": 431.13,
+          "total_ms": 431.13,
+          "usage": {
+            "prompt_tokens": 881,
+            "completion_tokens": 63,
+            "reasoning_tokens": 20
+          }
+        },
+        {
+          "role": "tool_loop",
+          "first_token_ms": 362.75,
+          "first_content_token_ms": 362.75,
+          "total_ms": 362.75,
+          "usage": {
+            "prompt_tokens": 947,
+            "completion_tokens": 49,
+            "reasoning_tokens": 14
+          }
+        }
+      ],
+      "total_prompt_tokens": 1828,
+      "total_completion_tokens": 112,
+      "total_reasoning_tokens": 34,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "988",
+        "x-ratelimit-remaining-tokens": "5336",
+        "x-ratelimit-reset-requests": "17m16.8s",
+        "x-ratelimit-reset-tokens": "19.98s"
+      },
+      "tts_first_audio_ms": 305.42,
+      "ttfa_ms": 5294.02,
+      "total_ms": 15282.7,
+      "name": "doctor_availability",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 460160,
+      "response_len": 121
+    },
+    {
+      "turn_id": "e8a6dec4d9b6",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "crud",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1.56,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 8.23,
+      "checkpoint_save_ms": 2865.43,
+      "redis_ms": 1.53,
+      "mongo_ms": 16.03,
+      "embedding_ms": 0.0,
+      "qdrant_search_ms": 0.0,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 0.0,
+      "memory_qdrant_search_ms": 0.0,
+      "memory_search_ms": 0.0,
+      "memory_search_timed_out": false,
+      "llm_first_token_ms": null,
+      "llm_first_content_token_ms": null,
+      "llm_generation_ms": 909.59,
+      "llm_calls_count": 2,
+      "llm_calls": [
+        {
+          "role": "tool_loop",
+          "first_token_ms": 547.19,
+          "first_content_token_ms": 547.19,
+          "total_ms": 547.19,
+          "usage": {
+            "prompt_tokens": 937,
+            "completion_tokens": 64,
+            "reasoning_tokens": 28
+          }
+        },
+        {
+          "role": "tool_loop",
+          "first_token_ms": 362.4,
+          "first_content_token_ms": 362.4,
+          "total_ms": 362.4,
+          "usage": {
+            "prompt_tokens": 1003,
+            "completion_tokens": 54,
+            "reasoning_tokens": 14
+          }
+        }
+      ],
+      "total_prompt_tokens": 1940,
+      "total_completion_tokens": 118,
+      "total_reasoning_tokens": 42,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "985",
+        "x-ratelimit-remaining-tokens": "4597",
+        "x-ratelimit-reset-requests": "21m36s",
+        "x-ratelimit-reset-tokens": "25.522s"
+      },
+      "tts_first_audio_ms": 228.9,
+      "ttfa_ms": 2085.31,
+      "total_ms": 12501.8,
+      "name": "booking",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 480640,
+      "response_len": 127
+    },
+    {
+      "turn_id": "e24a4c6be3e1",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "crud",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1.23,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 9.18,
+      "checkpoint_save_ms": 4183.85,
+      "redis_ms": 1.19,
+      "mongo_ms": 20.9,
+      "embedding_ms": 0.0,
+      "qdrant_search_ms": 0.0,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 0.0,
+      "memory_qdrant_search_ms": 0.0,
+      "memory_search_ms": 0.0,
+      "memory_search_timed_out": false,
+      "llm_first_token_ms": null,
+      "llm_first_content_token_ms": null,
+      "llm_generation_ms": 1012.66,
+      "llm_calls_count": 2,
+      "llm_calls": [
+        {
+          "role": "tool_loop",
+          "first_token_ms": 517.61,
+          "first_content_token_ms": 517.61,
+          "total_ms": 517.61,
+          "usage": {
+            "prompt_tokens": 942,
+            "completion_tokens": 36,
+            "reasoning_tokens": 8
+          }
+        },
+        {
+          "role": "tool_loop",
+          "first_token_ms": 495.05,
+          "first_content_token_ms": 495.05,
+          "total_ms": 495.05,
+          "usage": {
+            "prompt_tokens": 981,
+            "completion_tokens": 41,
+            "reasoning_tokens": 6
+          }
+        }
+      ],
+      "total_prompt_tokens": 1923,
+      "total_completion_tokens": 77,
+      "total_reasoning_tokens": 14,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "982",
+        "x-ratelimit-remaining-tokens": "3661",
+        "x-ratelimit-reset-requests": "25m55.199s",
+        "x-ratelimit-reset-tokens": "32.542s"
+      },
+      "tts_first_audio_ms": 197.74,
+      "ttfa_ms": 2255.78,
+      "total_ms": 11310.95,
+      "name": "cancellation",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 415104,
+      "response_len": 119
+    },
+    {
+      "turn_id": "ab356c996859",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "conversational",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1710.51,
+      "intent_llm_ms": 843.92,
+      "intent_llm_used": true,
+      "checkpoint_load_ms": 7.25,
+      "checkpoint_save_ms": 1832.67,
+      "redis_ms": 1.04,
+      "mongo_ms": 19.45,
+      "embedding_ms": 627.05,
+      "qdrant_search_ms": 1070.38,
+      "rag_embedding_ms": 0.0,
+      "rag_qdrant_search_ms": 0.0,
+      "memory_embedding_ms": 627.05,
+      "memory_qdrant_search_ms": 1070.38,
+      "memory_search_ms": 605.36,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": 486.93,
+      "llm_first_content_token_ms": 578.06,
+      "llm_generation_ms": 624.57,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "intent",
+          "first_token_ms": 843.92,
+          "first_content_token_ms": 843.92,
+          "total_ms": 843.92
+        },
+        {
+          "role": "main",
+          "first_token_ms": 486.93,
+          "first_content_token_ms": 578.06,
+          "total_ms": 624.57,
+          "usage": {
+            "prompt_tokens": 473,
+            "completion_tokens": 53,
+            "reasoning_tokens": 11
+          }
+        }
+      ],
+      "total_prompt_tokens": 473,
+      "total_completion_tokens": 53,
+      "total_reasoning_tokens": 11,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "979",
+        "x-ratelimit-remaining-tokens": "3388",
+        "x-ratelimit-reset-requests": "30m14.4s",
+        "x-ratelimit-reset-tokens": "34.59s"
+      },
+      "tts_first_audio_ms": 316.98,
+      "ttfa_ms": 3248.3,
+      "total_ms": 16810.78,
+      "name": "followup",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 631488,
+      "response_len": 168
+    },
+    {
+      "turn_id": "63c38b45fd0b",
+      "conversation_id": "f49dbe98-983b-4e56-906a-a28c2d7cd45a",
+      "route": "rag",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1.43,
+      "intent_llm_ms": 0.0,
+      "intent_llm_used": false,
+      "checkpoint_load_ms": 8.18,
+      "checkpoint_save_ms": 250.16,
+      "redis_ms": 1.35,
+      "mongo_ms": 22.75,
+      "embedding_ms": 1128.43,
+      "qdrant_search_ms": 1744.0,
+      "rag_embedding_ms": 496.31,
+      "rag_qdrant_search_ms": 616.17,
+      "memory_embedding_ms": 632.12,
+      "memory_qdrant_search_ms": 1127.83,
+      "memory_search_ms": 603.5,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": 444.61,
+      "llm_first_content_token_ms": 477.82,
+      "llm_generation_ms": 524.86,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "main",
+          "first_token_ms": 444.61,
+          "first_content_token_ms": 477.82,
+          "total_ms": 524.86,
+          "usage": {
+            "prompt_tokens": 549,
+            "completion_tokens": 46,
+            "reasoning_tokens": 16
+          }
+        }
+      ],
+      "total_prompt_tokens": 549,
+      "total_completion_tokens": 46,
+      "total_reasoning_tokens": 16,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "977",
+        "x-ratelimit-remaining-tokens": "4338",
+        "x-ratelimit-reset-requests": "33m7.2s",
+        "x-ratelimit-reset-tokens": "27.465s"
+      },
+      "tts_first_audio_ms": 219.73,
+      "ttfa_ms": 2503.2,
+      "total_ms": 12136.15,
+      "name": "rag_pharmacy_fees",
+      "lang": "en-IN",
+      "run": 1,
+      "audio_bytes": 443072,
+      "response_len": 99
+    },
+    {
+      "turn_id": "1b9c45d07b4b",
+      "conversation_id": "3d425827-3545-4914-acb7-1e0bb5ecd44a",
+      "route": "rag",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1577.11,
+      "intent_llm_ms": 693.34,
+      "intent_llm_used": true,
+      "checkpoint_load_ms": 5.78,
+      "checkpoint_save_ms": 2075.32,
+      "redis_ms": 0.89,
+      "mongo_ms": 85.67,
+      "embedding_ms": 1253.35,
+      "qdrant_search_ms": 1635.42,
+      "rag_embedding_ms": 607.77,
+      "rag_qdrant_search_ms": 407.38,
+      "memory_embedding_ms": 645.58,
+      "memory_qdrant_search_ms": 1228.04,
+      "memory_search_ms": 604.81,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": 406.34,
+      "llm_first_content_token_ms": 517.97,
+      "llm_generation_ms": 579.32,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "intent",
+          "first_token_ms": 693.34,
+          "first_content_token_ms": 693.34,
+          "total_ms": 693.34
+        },
+        {
+          "role": "main",
+          "first_token_ms": 406.34,
+          "first_content_token_ms": 517.97,
+          "total_ms": 579.32,
+          "usage": {
+            "prompt_tokens": 386,
+            "completion_tokens": 59,
+            "reasoning_tokens": 22
+          }
+        }
+      ],
+      "total_prompt_tokens": 386,
+      "total_completion_tokens": 59,
+      "total_reasoning_tokens": 22,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "974",
+        "x-ratelimit-remaining-tokens": "4530",
+        "x-ratelimit-reset-requests": "37m26.4s",
+        "x-ratelimit-reset-tokens": "26.025s"
+      },
+      "tts_first_audio_ms": 225.33,
+      "ttfa_ms": 4007.75,
+      "total_ms": 14006.22,
+      "name": "hindi",
+      "lang": "hi-IN",
+      "run": 1,
+      "audio_bytes": 460160,
+      "response_len": 94
+    },
+    {
+      "turn_id": "d56ddc24cf41",
+      "conversation_id": "e83a8595-c19e-4649-a027-11ed7e2ada2d",
+      "route": "rag",
+      "stt_ms": 0.0,
+      "intent_classification_ms": 1575.43,
+      "intent_llm_ms": 641.01,
+      "intent_llm_used": true,
+      "checkpoint_load_ms": 3.64,
+      "checkpoint_save_ms": 2013.84,
+      "redis_ms": 0.98,
+      "mongo_ms": 17.35,
+      "embedding_ms": 991.22,
+      "qdrant_search_ms": 1408.51,
+      "rag_embedding_ms": 459.03,
+      "rag_qdrant_search_ms": 345.39,
+      "memory_embedding_ms": 532.19,
+      "memory_qdrant_search_ms": 1063.12,
+      "memory_search_ms": 608.59,
+      "memory_search_timed_out": true,
+      "llm_first_token_ms": 405.61,
+      "llm_first_content_token_ms": 470.7,
+      "llm_generation_ms": 509.97,
+      "llm_calls_count": 1,
+      "llm_calls": [
+        {
+          "role": "intent",
+          "first_token_ms": 641.01,
+          "first_content_token_ms": 641.01,
+          "total_ms": 641.01
+        },
+        {
+          "role": "main",
+          "first_token_ms": 405.61,
+          "first_content_token_ms": 470.7,
+          "total_ms": 509.97,
+          "usage": {
+            "prompt_tokens": 393,
+            "completion_tokens": 67,
+            "reasoning_tokens": 41
+          }
+        }
+      ],
+      "total_prompt_tokens": 393,
+      "total_completion_tokens": 67,
+      "total_reasoning_tokens": 41,
+      "groq_retries": 0,
+      "groq_429s": 0,
+      "groq_ratelimit": {
+        "x-ratelimit-remaining-requests": "971",
+        "x-ratelimit-remaining-tokens": "4594",
+        "x-ratelimit-reset-requests": "41m45.6s",
+        "x-ratelimit-reset-tokens": "25.545s"
+      },
+      "tts_first_audio_ms": 205.04,
+      "ttfa_ms": 3731.78,
+      "total_ms": 10893.61,
+      "name": "kannada",
+      "lang": "kn-IN",
+      "run": 1,
+      "audio_bytes": 324288,
+      "response_len": 59
+    }
+  ],
+  "summary": {
+    "stt_ms": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 0.0
+    },
+    "intent_classification_ms": {
+      "count": 10,
+      "p50": 1.7,
+      "p95": 2216.42
+    },
+    "intent_llm_ms": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 840.25
+    },
+    "checkpoint_load_ms": {
+      "count": 10,
+      "p50": 8.21,
+      "p95": 18.49
+    },
+    "checkpoint_save_ms": {
+      "count": 10,
+      "p50": 1923.26,
+      "p95": 4932.1
+    },
+    "redis_ms": {
+      "count": 10,
+      "p50": 1.08,
+      "p95": 1.65
+    },
+    "mongo_ms": {
+      "count": 10,
+      "p50": 20.17,
+      "p95": 93.14
+    },
+    "embedding_ms": {
+      "count": 10,
+      "p50": 650.68,
+      "p95": 1197.14
+    },
+    "qdrant_search_ms": {
+      "count": 10,
+      "p50": 893.8,
+      "p95": 1695.14
+    },
+    "rag_embedding_ms": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 557.61
+    },
+    "rag_qdrant_search_ms": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 522.21
+    },
+    "memory_embedding_ms": {
+      "count": 10,
+      "p50": 505.75,
+      "p95": 661.39
+    },
+    "memory_qdrant_search_ms": {
+      "count": 10,
+      "p50": 718.99,
+      "p95": 1182.95
+    },
+    "memory_search_ms": {
+      "count": 10,
+      "p50": 604.15,
+      "p95": 609.69
+    },
+    "llm_first_token_ms": {
+      "count": 7,
+      "p50": 456.28,
+      "p95": 532.42
+    },
+    "llm_first_content_token_ms": {
+      "count": 7,
+      "p50": 517.97,
+      "p95": 572.23
+    },
+    "llm_generation_ms": {
+      "count": 10,
+      "p50": 578.09,
+      "p95": 966.28
+    },
+    "llm_calls_count": {
+      "count": 10,
+      "p50": 1.0,
+      "p95": 2.0
+    },
+    "groq_retries": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 0.0
+    },
+    "groq_429s": {
+      "count": 10,
+      "p50": 0.0,
+      "p95": 0.0
+    },
+    "tts_first_audio_ms": {
+      "count": 10,
+      "p50": 227.91,
+      "p95": 461.65
+    },
+    "ttfa_ms": {
+      "count": 10,
+      "p50": 2388.13,
+      "p95": 4715.2
+    },
+    "total_ms": {
+      "count": 10,
+      "p50": 11723.55,
+      "p95": 16123.14
+    }
+  }
+}

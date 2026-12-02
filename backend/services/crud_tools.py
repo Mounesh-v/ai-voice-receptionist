@@ -44,7 +44,7 @@ from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
 from services.failsafe import classify_confirmation
 from services.perf_metrics import add_metric, invoke_groq_with_429_guard, make_groq_async_client
-from services.stt_normalization import parse_spoken_datetime
+from services.stt_normalization import normalize_transcript, parse_spoken_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -703,6 +703,128 @@ def build_hospital_crud_tools(
 # ---------------------------------------------------------------------------
 
 _CRUD_HTTP_CLIENT = make_groq_async_client()
+
+_AVAILABILITY_RE = re.compile(
+    r"\b(available|availability|slots?|timings?|schedule)\b|"
+    r"(उपलब्ध|स्लॉट|ಲಭ್ಯ|ಸ್ಲಾಟ್)",
+    re.I,
+)
+_WRITE_ACTION_RE = re.compile(
+    r"\b(book|schedule|make|cancel|reschedule|postpone|move)\b|"
+    r"(बुक|रद्द|कैंसल|रीशेड्यूल|ಬುಕ್|ರದ್ದು|ಕ್ಯಾನ್ಸಲ್)",
+    re.I,
+)
+_SPEC_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Cardiology": ("cardiologist", "cardiologists", "cardiology", "heart"),
+    "Dermatology": ("dermatologist", "dermatologists", "dermatology", "skin"),
+    "Neurology": ("neurologist", "neurologists", "neurology", "brain"),
+    "Orthopedics": ("orthopedic", "orthopedics", "orthopaedic", "bone"),
+    "Pediatrics": ("pediatrician", "pediatricians", "pediatrics", "child"),
+    "General Physician": ("general physician", "physician", "physicians", "general medicine"),
+}
+
+
+def try_deterministic_availability(transcript: str, language: str = "en-IN") -> Optional[str]:
+    """Resolve doctor availability directly from MongoDB without an LLM call.
+
+    Returns a templated spoken reply in en-IN/hi-IN/kn-IN when both the doctor
+    (or specialization) and date resolve deterministically; otherwise returns None
+    so the caller falls back to the existing LLM CRUD flow.
+    """
+    text = (transcript or "").strip()
+    if not text or not _AVAILABILITY_RE.search(text) or _WRITE_ACTION_RE.search(text):
+        return None
+
+    parsed_dt = parse_spoken_datetime(text, now=datetime.now(INDIA_TZ))
+    if not parsed_dt.get("date"):
+        return None
+
+    try:
+        target_date = date.fromisoformat(parsed_dt["date"])
+    except ValueError:
+        return None
+
+    t0 = _time.perf_counter()
+    try:
+        db = get_db()
+        if db is None:
+            return None
+
+        doctors = list(
+            db["doctors"].find(
+                {"available": True},
+                {"name": 1, "specialization": 1},
+            )
+        )
+        if not doctors:
+            return None
+
+        doc_names = [str(d.get("name") or "").strip() for d in doctors if d.get("name")]
+        norm = normalize_transcript(text, doctor_names=doc_names)
+        if norm.get("ambiguous_doctors"):
+            opts = " or ".join(norm["ambiguous_doctors"][:2])
+            if language == "hi-IN":
+                return f"माफ़ कीजिए, क्या आप {opts} के बारे में पूछ रहे हैं?"
+            if language == "kn-IN":
+                return f"ಕ್ಷಮಿಸಿ, ನೀವು {opts} ಅವರ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?"
+            return f"Sorry, did you mean {opts}?"
+
+        matched_docs: list[dict[str, Any]] = []
+        lower_norm = norm["text"].lower()
+        for d in doctors:
+            dname = str(d.get("name") or "").strip()
+            if dname and dname.lower() in lower_norm:
+                matched_docs.append(d)
+
+        if not matched_docs:
+            lower_text = text.lower()
+            matched_specs = [
+                spec for spec, kws in _SPEC_KEYWORDS.items()
+                if any(kw in lower_text for kw in kws)
+            ]
+            if not matched_specs:
+                return None
+            for d in doctors:
+                spec = str(d.get("specialization") or "").strip()
+                if any(ms.lower() in spec.lower() or spec.lower() in ms.lower() for ms in matched_specs):
+                    matched_docs.append(d)
+
+        if not matched_docs:
+            date_spoken = target_date.strftime("%B %d")
+            if language == "hi-IN":
+                return f"{date_spoken} के लिए इस विभाग में कोई डॉक्टर उपलब्ध नहीं दिख रहे हैं।"
+            if language == "kn-IN":
+                return f"{date_spoken} ರಂದು ಈ ವಿಭಾಗದಲ್ಲಿ ಯಾವುದೇ ವೈದ್ಯರು ಲಭ್ಯವಿಲ್ಲ."
+            return f"I couldn't find any available doctors in that department for {date_spoken}."
+
+        summaries: list[str] = []
+        for d in matched_docs[:2]:
+            avail = get_doctor_availability(str(d["_id"]), target_date)
+            slots = avail.get("available_slots") or []
+            if slots:
+                sample_slots = ", ".join(slots[:3])
+                summaries.append(f"{d.get('name')} at {sample_slots}")
+
+        date_spoken = target_date.strftime("%B %d")
+        if not summaries:
+            if language == "hi-IN":
+                return f"{date_spoken} को कोई खाली स्लॉट उपलब्ध नहीं है।"
+            if language == "kn-IN":
+                return f"{date_spoken} ರಂದು ಯಾವುದೇ ಖಾಲಿ ಸ್ಲಾಟ್ ಲಭ್ಯವಿಲ್ಲ."
+            return f"There are no open slots on {date_spoken}. Would you like me to check another day?"
+
+        joined = "; ".join(summaries)
+        if language == "hi-IN":
+            return f"{date_spoken} को {joined} उपलब्ध हैं। क्या आप अपॉइंटमेंट बुक करना चाहेंगे?"
+        if language == "kn-IN":
+            return f"{date_spoken} ರಂದು {joined} ಲಭ್ಯವಿದೆ. ನೀವು ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಲು ಬಯಸುವಿರಾ?"
+        return f"On {date_spoken}, {joined} are available. Would you like to book one of these slots?"
+    except Exception as exc:
+        logger.warning("Deterministic availability lookup failed: %r", exc)
+        return None
+    finally:
+        add_metric("mongo_ms", (_time.perf_counter() - t0) * 1000.0)
+
 
 async def run_crud_agent_turn(
     transcript: str,

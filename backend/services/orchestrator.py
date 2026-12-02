@@ -361,7 +361,11 @@ import random
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from services.crud_tools import get_pending_action, run_crud_agent_turn
+from services.crud_tools import (
+    get_pending_action,
+    run_crud_agent_turn,
+    try_deterministic_availability,
+)
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -597,22 +601,35 @@ async def appointment_node(state: TurnState) -> dict:
 
 
 async def crud_node(state: TurnState) -> dict:
-    """Run NLP-driven MongoDB CRUD tools via Groq GPT-OSS-120B."""
+    """Run deterministic availability when possible, else NLP-driven MongoDB CRUD tools."""
     transcript = state.get("transcript") or ""
-    answer = await run_crud_agent_turn(
-        transcript=transcript,
-        user_id=state.get("user_id"),
-        user_name=state.get("user_name") or "",
-        user_email=state.get("user_email") or "",
-        user_role=state.get("user_role") or "patient",
-        conversation_id=str(state.get("conversation_id") or ""),
-        history=state.get("messages") or [],
-        facts=state.get("facts") or [],
-    )
+    conversation_id = str(state.get("conversation_id") or "")
+    language = state.get("language") or DEFAULT_LANGUAGE
+
+    pending = await get_pending_action(conversation_id) if conversation_id else None
+    answer = None
+    if not pending:
+        answer = await asyncio.to_thread(try_deterministic_availability, transcript, language)
+
+    if answer is None:
+        answer = await run_crud_agent_turn(
+            transcript=transcript,
+            user_id=state.get("user_id"),
+            user_name=state.get("user_name") or "",
+            user_email=state.get("user_email") or "",
+            user_role=state.get("user_role") or "patient",
+            conversation_id=conversation_id,
+            history=state.get("messages") or [],
+            facts=state.get("facts") or [],
+        )
 
     return {
         "response": answer,
-        "reply_language": DEFAULT_LANGUAGE,
+        "reply_language": language,
+        "rag_context": "",
+        "memory_context": "",
+        "history": [],
+        "semantic_snippets": [],
         "messages": _append_exchange(
             state.get("messages"), transcript, answer
         ),

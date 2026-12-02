@@ -20,6 +20,7 @@ import {
   RemovePatientDialog,
 } from "@/components/admin/patients/PatientDialogs";
 import { PatientTable, type PatientSortKey } from "@/components/admin/patients/PatientTable";
+import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import type {
   Patient,
   PatientFiltersState,
@@ -321,13 +322,14 @@ export function PatientManagement() {
           {loadError}
         </p>
       )}
-      {loading && (
-        <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-sm text-muted">
-          Loading patients...
-        </p>
-      )}
-
-      <section aria-label="Patient statistics" className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+      {loading ? (
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <TableSkeleton rows={6} showAvatar={true} />
+        </div>
+      ) : (
+        <>
+          <section aria-label="Patient statistics" className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
         {patientStats.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -340,7 +342,7 @@ export function PatientManagement() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm text-muted">{stat.label}</p>
-                <p className="mt-0.5 text-2xl font-semibold tabular-nums text-primary">{stat.value}</p>
+                <p className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-primary">{stat.value}</p>
                 <p className="mt-0.5 text-xs text-muted">{stat.note}</p>
               </div>
             </article>
@@ -497,6 +499,8 @@ export function PatientManagement() {
           onClose={() => setPatientToRemove(null)}
           onConfirm={confirmRemove}
         />
+      )}
+        </>
       )}
     </div>
   );

@@ -23,6 +23,11 @@ import { DoctorAvailability } from "@/components/admin/dashboard/DoctorAvailabil
 import { RecentActivities } from "@/components/admin/dashboard/RecentActivities";
 import { RecentAppointments } from "@/components/admin/dashboard/RecentAppointments";
 import { StatCard } from "@/components/admin/dashboard/StatCard";
+import {
+  ChartSkeleton,
+  StatCardSkeleton,
+  TableSkeleton,
+} from "@/components/ui/Skeleton";
 import { WelcomeSection } from "@/components/admin/dashboard/WelcomeSection";
 import type { Appointment } from "@/types/appointment";
 import type { Doctor } from "@/types/doctor";
@@ -259,11 +264,17 @@ export function AdminDashboard() {
           {error}
         </p>
       )}
-      {loading && (
-        <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted">
-          Loading dashboard...
-        </p>
-      )}
+      {loading ? (
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <div className="grid gap-6 xl:grid-cols-2">
+            <ChartSkeleton heightClass="h-64" />
+            <ChartSkeleton heightClass="h-64" />
+          </div>
+          <TableSkeleton rows={5} showAvatar={false} />
+        </div>
+      ) : (
+        <>
 
       <section
         aria-label="Hospital statistics"
@@ -307,6 +318,8 @@ export function AdminDashboard() {
         <DoctorAvailability doctors={availabilityList} />
         <RecentActivities activities={activities} />
       </section>
+        </>
+      )}
     </div>
   );
 }

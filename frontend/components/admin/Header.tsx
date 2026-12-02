@@ -87,7 +87,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
           <div className="flex items-center gap-2.5 md:gap-3">
             <div
               aria-label={`Admin profile: ${displayName}`}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E6F2EE] text-xs font-semibold text-[#2A7B67]"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#2A7B67] font-heading text-xs font-semibold text-white"
             >
               {initials}
             </div>

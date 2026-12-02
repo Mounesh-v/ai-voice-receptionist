@@ -2,13 +2,18 @@
 
 import { useState } from "react";
 import { Camera, CheckCircle } from "lucide-react";
+import { FormSkeleton } from "../../components/ui/Skeleton";
 
-export default function ProfileView({ user }) {
+export default function ProfileView({ user, isLoading = false }) {
   const [name, setName] = useState(user?.name || "Patient");
   const [email] = useState(user?.email || "patient@hospital.com");
   const [phone, setPhone] = useState("9876543210");
   const [dob, setDob] = useState("1990-03-15");
   const [saved, setSaved] = useState(false);
+
+  if (isLoading || !user) {
+    return <FormSkeleton />;
+  }
 
   const handleSave = (e) => {
     e.preventDefault();

@@ -17,6 +17,7 @@ import { DocumentPreview } from "@/components/admin/knowledge-base/DocumentPrevi
 import { DocumentTable } from "@/components/admin/knowledge-base/DocumentTable";
 import { DocumentUpload } from "@/components/admin/knowledge-base/DocumentUpload";
 import { KnowledgeBaseOverview } from "@/components/admin/knowledge-base/KnowledgeBaseOverview";
+import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { getKnowledgeBaseCounts, KnowledgeBaseStats } from "@/components/admin/knowledge-base/KnowledgeBaseStats";
 import type {
   DocumentCategory,
@@ -406,11 +407,13 @@ export function KnowledgeBaseManagement() {
           {loadError}
         </p>
       )}
-      {loading && (
-        <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted">
-          Loading knowledge base documents...
-        </p>
-      )}
+      {loading ? (
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <TableSkeleton rows={6} showAvatar={false} />
+        </div>
+      ) : (
+        <>
 
       <KnowledgeBaseStats documents={documents} />
       <KnowledgeBaseOverview
@@ -493,6 +496,8 @@ export function KnowledgeBaseManagement() {
           onClose={() => setDocumentToDelete(null)}
           onConfirm={confirmDelete}
         />
+      )}
+        </>
       )}
     </div>
   );

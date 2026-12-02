@@ -10,13 +10,19 @@ import {
   HeartPulse,
   UserCheck,
 } from "lucide-react";
+import { DashboardSkeleton } from "../../components/ui/Skeleton";
 
 export default function DashboardView({
   user,
   onNavigate,
   appointments = [],
   doctorsMap = {},
+  isLoading = false,
 }) {
+  if (isLoading && appointments.length === 0) {
+    return <DashboardSkeleton />;
+  }
+
   const firstName = user?.name ? user.name.split(" ")[0] : "Patient";
 
   const upcomingList = appointments.filter(

@@ -20,6 +20,7 @@ import { api } from "@/lib/api";
 import { mapDoctor, mapDoctors, type BackendDoctor } from "@/lib/mappers";
 import { doctorDepartments } from "@/data/doctors";
 import { DoctorFormDialog } from "@/components/admin/doctors/DoctorFormDialog";
+import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import {
   DoctorProfileDialog,
   DoctorScheduleDialog,
@@ -409,7 +410,14 @@ export function DoctorManagement() {
         </p>
       )}
 
-      <section aria-label="Doctor statistics" className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+      {loading ? (
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <TableSkeleton rows={6} showAvatar={true} />
+        </div>
+      ) : (
+        <>
+          <section aria-label="Doctor statistics" className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -582,6 +590,8 @@ export function DoctorManagement() {
           onClose={() => setRemoveDoctor(null)}
           onConfirm={confirmRemove}
         />
+      )}
+        </>
       )}
     </div>
   );

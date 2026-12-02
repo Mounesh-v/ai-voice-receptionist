@@ -12,12 +12,14 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiRequest, parseApiError } from "../../lib/api";
+import { TableSkeleton } from "../../components/ui/Skeleton";
 
 export default function MyAppointmentsView({
   appointments = [],
   doctorsMap = {},
   onRefresh,
   onNavigateToBook,
+  isLoading = false,
 }) {
   const [activeTab, setActiveTab] = useState("upcoming"); // "upcoming" | "history"
   const [rescheduleApt, setRescheduleApt] = useState(null);
@@ -25,6 +27,10 @@ export default function MyAppointmentsView({
   const [newTime, setNewTime] = useState("10:00");
   const [actionLoading, setActionLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState(null);
+
+  if (isLoading && appointments.length === 0) {
+    return <TableSkeleton rows={5} showAvatar={true} />;
+  }
 
   // Filter into Upcoming vs History
   const upcomingList = appointments.filter(

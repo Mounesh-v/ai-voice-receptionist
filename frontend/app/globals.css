@@ -34,6 +34,8 @@
   --color-foreground: var(--text-primary);
   --color-primary: var(--text-primary);
   --color-secondary: var(--accent-primary);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
   --color-card: var(--bg-surface);
   --color-border: var(--border-subtle);
   --color-text: var(--text-primary);
@@ -55,12 +57,58 @@
 body {
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--font-body), "Plus Jakarta Sans", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, sans-serif;
+  font-family:
+    var(--font-body, "Plus Jakarta Sans"), "Plus Jakarta Sans",
+    var(--font-deva, "Noto Sans Devanagari"),
+    var(--font-knda, "Noto Sans Kannada"),
+    var(--font-taml, "Noto Sans Tamil"),
+    var(--font-telu, "Noto Sans Telugu"),
+    var(--font-beng, "Noto Sans Bengali"),
+    var(--font-mlym, "Noto Sans Malayalam"),
+    var(--font-gujr, "Noto Sans Gujarati"),
+    var(--font-guru, "Noto Sans Gurmukhi"),
+    var(--font-orya, "Noto Sans Oriya"),
+    "Noto Sans", system-ui, sans-serif;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1, h2, h3, h4, .font-heading {
-  font-family: var(--font-heading), "Bricolage Grotesque", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, sans-serif;
+  font-family:
+    var(--font-heading, "Bricolage Grotesque"), "Bricolage Grotesque",
+    var(--font-deva, "Noto Sans Devanagari"),
+    var(--font-knda, "Noto Sans Kannada"),
+    var(--font-taml, "Noto Sans Tamil"),
+    var(--font-telu, "Noto Sans Telugu"),
+    var(--font-beng, "Noto Sans Bengali"),
+    var(--font-mlym, "Noto Sans Malayalam"),
+    var(--font-gujr, "Noto Sans Gujarati"),
+    var(--font-guru, "Noto Sans Gurmukhi"),
+    var(--font-orya, "Noto Sans Oriya"),
+    "Noto Sans", system-ui, sans-serif;
   letter-spacing: -0.02em;
+}
+
+/* Indian scripts: no negative tracking, more line height so conjuncts and vowel signs don't clip */
+:lang(hi), :lang(mr), :lang(bn), :lang(ta), :lang(te),
+:lang(kn), :lang(ml), :lang(gu), :lang(pa), :lang(or), :lang(od) {
+  letter-spacing: 0;
+  line-height: 1.6;
+}
+
+/* Aligned digits for IDs, ages, dates, counts, times */
+table, .stat-value, [data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select,
+  summary {
+    cursor: pointer;
+  }
 }
 
 .tabular-nums {

@@ -13,6 +13,7 @@ import { CallAnalytics } from "@/components/admin/ai-receptionist/CallAnalytics"
 import { CallDetailsPanel } from "@/components/admin/ai-receptionist/CallDetailsPanel";
 import { CallFilters } from "@/components/admin/ai-receptionist/CallFilters";
 import { CallHistoryTable } from "@/components/admin/ai-receptionist/CallHistoryTable";
+import { ChartSkeleton, StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import {
   ReceptionistStatus,
   type ReceptionistServiceStatus,
@@ -228,11 +229,17 @@ export function AIReceptionistManagement() {
           {loadError}
         </p>
       )}
-      {loading && (
-        <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted">
-          Loading AI receptionist analytics...
-        </p>
-      )}
+      {loading ? (
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <div className="grid gap-5 xl:grid-cols-2">
+            <ChartSkeleton heightClass="h-64" />
+            <ChartSkeleton heightClass="h-64" />
+          </div>
+          <TableSkeleton rows={5} showAvatar={false} />
+        </div>
+      ) : (
+        <>
 
       <AIReceptionistStats stats={stats} />
 
@@ -273,6 +280,8 @@ export function AIReceptionistManagement() {
 
       {selectedCall && (
         <CallDetailsPanel call={selectedCall} onClose={() => setSelectedCall(null)} />
+      )}
+        </>
       )}
     </div>
   );

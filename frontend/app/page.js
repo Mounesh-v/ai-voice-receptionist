@@ -12,6 +12,7 @@ import ProfileView from "./components/ProfileView";
 import HospitalInfoView from "./components/HospitalInfoView";
 import { Menu } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { DashboardSkeleton } from "../components/ui/Skeleton";
 
 export default function Home() {
   const { user, loading, logout } = useAuth();
@@ -84,10 +85,9 @@ export default function Home() {
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-muted">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-          <p className="text-sm font-medium">Opening patient portal</p>
+      <div className="min-h-screen bg-[#F7F8F5] p-5 sm:p-8">
+        <div className="mx-auto max-w-[1440px]">
+          <DashboardSkeleton />
         </div>
       </div>
     );
@@ -148,9 +148,9 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveTab("profile")}
-              className="flex items-center gap-2.5 rounded-lg border border-[#E2E7E1] bg-[#F7F8F5] px-2.5 py-1.5 transition-colors hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
+              className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#E2E7E1] bg-[#F7F8F5] px-2.5 py-1.5 transition-colors hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-medium text-white">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#2A7B67] font-heading text-xs font-semibold text-white">
                 {user?.name ? user.name[0].toUpperCase() : "P"}
               </div>
               <div className="hidden text-left md:block">
@@ -171,6 +171,7 @@ export default function Home() {
               onNavigate={(tab) => setActiveTab(tab)}
               appointments={appointments}
               doctorsMap={doctorsMap}
+              isLoading={dataLoading}
             />
           )}
 
@@ -197,6 +198,7 @@ export default function Home() {
               doctorsMap={doctorsMap}
               onRefresh={loadPortalData}
               onNavigateToBook={() => setActiveTab("book")}
+              isLoading={dataLoading}
             />
           )}
 

@@ -23,6 +23,7 @@ import {
   type AppointmentSortOrder,
 } from "@/components/admin/appointments/AppointmentTable";
 import { CancelConfirmationDialog } from "@/components/admin/appointments/CancelConfirmationDialog";
+import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import type {
   Appointment,
   AppointmentFiltersState,
@@ -332,9 +333,10 @@ export function AppointmentManagement() {
       )}
 
       {loading ? (
-        <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-sm text-muted">
-          Loading appointments...
-        </p>
+        <div className="space-y-6">
+          <StatCardSkeleton count={4} />
+          <TableSkeleton rows={6} showAvatar={true} />
+        </div>
       ) : (
         <>
           <AppointmentStats appointments={appointments} />

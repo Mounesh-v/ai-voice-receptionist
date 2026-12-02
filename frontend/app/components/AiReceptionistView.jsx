@@ -19,6 +19,7 @@ import { startPcmStream } from "@/app/components/micPcmStream";
 import { VAD_CONFIG } from "@/app/components/vadConfig";
 import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
 import { toast } from "sonner";
+import { BookingConfirmedSummary } from "@/components/ui/BookingConfirmedBadge";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
 
@@ -59,8 +60,9 @@ const START_LEAD_SECONDS = 0.05;
 const nowLabel = () =>
   new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export default function AiReceptionistView({ user, onBookViaUi }) {
+export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirmed }) {
   const [isSessionActive, setIsSessionActive] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState("Idle");
   const [error, setError] = useState("");
   const [assistantState, setAssistantState] = useState(null); // null = listening, "thinking", "speaking"
@@ -581,6 +583,24 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             if (data.type === "ai_response" && data.response) {
               setStreamingAiText("");
               addMessage("ai", data.response);
+              if (
+                data.appointment ||
+                /appointment.*(?:confirmed|booked|scheduled)/i.test(data.response)
+              ) {
+                const apt = data.appointment || {};
+                const aptId = apt.appointment_id || apt.id || "";
+                const doctor = apt.doctor_name || apt.doctor || "City Care Physician";
+                const dept = apt.department || apt.service || "";
+                const dateTime = apt.date_time || apt.appointment_start || "Confirmed via voice";
+                if (data.appointment) {
+                  setConfirmedBooking({ id: aptId, doctor, department: dept, dateTime });
+                }
+                toast.success(
+                  `Appointment booked${apt.doctor_name ? ` with ${doctor}` : ""}`,
+                  { id: "voice-booking-confirmed" },
+                );
+                if (onBookingConfirmed) onBookingConfirmed(aptId);
+              }
             }
 
             // Backend could not process the turn (shown, not spoken).
@@ -598,6 +618,20 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               setBookingSuggestions(data);
               setShowOtherInput(false);
               setOtherText("");
+            }
+
+            if (data.type === "booking_confirmed") {
+              const apt = data.appointment || data;
+              const aptId = apt.appointment_id || apt.id || "";
+              const doctor = apt.doctor_name || apt.doctor || "Hospital Physician";
+              const dept = apt.department || apt.service || "";
+              const dateTime = apt.date_time || apt.appointment_start || "Scheduled";
+              setConfirmedBooking({ id: aptId, doctor, department: dept, dateTime });
+              toast.success(
+                `Appointment booked with ${doctor}${dept ? ` (${dept})` : ""} for ${dateTime}`,
+                { id: "voice-booking-confirmed" },
+              );
+              if (onBookingConfirmed) onBookingConfirmed(aptId);
             }
 
             if (data.type === "booking_suggestions_clear") {
@@ -1237,6 +1271,28 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
             <div ref={chatBottomRef} />
           </div>
+
+          {/* Confirmed Booking Micro-Animation Summary */}
+          {confirmedBooking && (
+            <div className="border-t border-border bg-[#F7F8F5] px-5 py-4">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setConfirmedBooking(null)}
+                  className="absolute right-3 top-3 text-xs text-[#5D6E68] hover:text-[#162420]"
+                >
+                  Dismiss
+                </button>
+                <BookingConfirmedSummary
+                  compact
+                  id={confirmedBooking.id}
+                  doctor={confirmedBooking.doctor}
+                  department={confirmedBooking.department}
+                  dateTime={confirmedBooking.dateTime}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Selectable Booking Suggestion Chips */}
           {bookingSuggestions && bookingSuggestions.options?.length > 0 && (

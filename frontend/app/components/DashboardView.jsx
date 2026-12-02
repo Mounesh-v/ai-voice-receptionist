@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   Mic,
   Clock,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import { DashboardSkeleton } from "../../components/ui/Skeleton";
 import { AnimatedCounter } from "../../components/ui/AnimatedCounter";
-import { tactilePressProps } from "../../lib/gsap";
+import { gsap, useGSAP, tactilePressProps } from "../../lib/gsap";
 
 export default function DashboardView({
   user,
@@ -20,7 +21,39 @@ export default function DashboardView({
   appointments = [],
   doctorsMap = {},
   isLoading = false,
+  highlightedAppointmentId = null,
 }) {
+  const listRef = useRef(null);
+
+  useGSAP(
+    () => {
+      if (!highlightedAppointmentId || !listRef.current) return;
+      const target = listRef.current.querySelector("[data-highlighted-apt='true']");
+      if (!target) return;
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(
+          target,
+          {
+            borderColor: "#2A7B67",
+            backgroundColor: "#E6F2EE",
+            boxShadow: "0 0 0 3px rgba(42, 123, 103, 0.16)",
+          },
+          {
+            borderColor: "#E2E7E1",
+            backgroundColor: "#F7F8F5",
+            boxShadow: "0 0 0 0 rgba(42, 123, 103, 0)",
+            duration: 1.5,
+            ease: "power2.out",
+            clearProps: "borderColor,backgroundColor,boxShadow",
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: listRef, dependencies: [highlightedAppointmentId] },
+  );
+
   if (isLoading && appointments.length === 0) {
     return <DashboardSkeleton />;
   }
@@ -132,18 +165,22 @@ export default function DashboardView({
             </button>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div ref={listRef} className="mt-4 space-y-3">
             {upcomingList.length > 0 ? (
               upcomingList.slice(0, 3).map((apt) => {
                 const doc = doctorsMap[apt.doctor_id] || {};
                 const doctorName = doc.name || apt.doctor_id;
                 const department = apt.service || doc.specialization || "General Medicine";
                 const { dateStr, timeStr } = formatDateTime(apt.appointment_start);
+                const isHighlighted = highlightedAppointmentId && apt.appointment_id === highlightedAppointmentId;
 
                 return (
                   <div
                     key={apt.appointment_id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center"
+                    data-highlighted-apt={isHighlighted ? "true" : undefined}
+                    className={`flex flex-col justify-between gap-3 rounded-xl border bg-background p-4 sm:flex-row sm:items-center ${
+                      isHighlighted ? "border-[#2A7B67]" : "border-border"
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card border border-border text-sm font-medium text-foreground">

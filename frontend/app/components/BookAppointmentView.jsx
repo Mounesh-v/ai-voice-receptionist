@@ -3,12 +3,12 @@
 import { useState, useEffect } from "react";
 import {
   Clock,
-  CheckCircle,
   AlertCircle,
   Loader2,
 } from "lucide-react";
 import { apiRequest, parseApiError } from "../../lib/api";
 import { toast } from "sonner";
+import { BookingConfirmedSummary } from "../../components/ui/BookingConfirmedBadge";
 
 export default function BookAppointmentView({ user, onBookingSuccess }) {
   const departments = [
@@ -170,8 +170,9 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
 
       const data = await res.json();
       const timeLabel = formatSlotLabel(selectedSlotTime);
+      const createdId = data.appointment_id || "APT-" + Math.floor(1000 + Math.random() * 9000);
       setBookedDetails({
-        id: data.appointment_id || "APT-" + Math.floor(1000 + Math.random() * 9000),
+        id: createdId,
         doctor: doctorName,
         department: selectedDept,
         date: selectedDate,
@@ -183,7 +184,7 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
       );
 
       if (onBookingSuccess) {
-        onBookingSuccess();
+        onBookingSuccess(createdId);
       }
     } catch (err) {
       const msg = err.message || "Selected time slot is no longer available";
@@ -204,46 +205,21 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
       </div>
 
       {bookedDetails ? (
-        <div className="rounded-2xl border border-[#2A7B67]/20 bg-white p-8 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E6F2EE] text-[#2A7B67]">
-            <CheckCircle className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" />
-          </div>
-          <h3 className="mt-4 text-lg font-medium text-foreground">
-            Appointment confirmed
-          </h3>
-          <p className="mt-1 text-sm text-muted">
-            Your visit is scheduled with City Care Hospital
-          </p>
-
-          <div className="mx-auto mt-6 max-w-md space-y-2.5 rounded-xl border border-border bg-background p-5 text-left">
-            <div className="flex justify-between border-b border-border pb-2 text-xs">
-              <span className="text-muted">Booking ID</span>
-              <span className="font-mono font-medium text-foreground">{bookedDetails.id}</span>
-            </div>
-            <div className="flex justify-between border-b border-border pb-2 text-xs">
-              <span className="text-muted">Physician</span>
-              <span className="font-medium text-foreground">{bookedDetails.doctor}</span>
-            </div>
-            <div className="flex justify-between border-b border-border pb-2 text-xs">
-              <span className="text-muted">Department</span>
-              <span className="font-medium text-foreground">{bookedDetails.department}</span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-muted">Scheduled for</span>
-              <span className="font-mono font-medium tabular-nums text-accent">
-                {bookedDetails.date} · {bookedDetails.time}
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 flex justify-center">
+        <div className="space-y-5">
+          <BookingConfirmedSummary
+            id={bookedDetails.id}
+            doctor={bookedDetails.doctor}
+            department={bookedDetails.department}
+            dateTime={`${bookedDetails.date} · ${bookedDetails.time}`}
+          />
+          <div className="flex justify-center">
             <button
               type="button"
               onClick={() => {
                 setBookedDetails(null);
                 setReason("");
               }}
-              className="h-10 rounded-lg bg-accent px-5 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="h-10 rounded-lg bg-[#2A7B67] px-5 text-sm font-medium text-white transition-colors hover:bg-[#216353] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               Book another appointment
             </button>

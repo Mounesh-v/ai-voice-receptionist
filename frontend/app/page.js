@@ -25,6 +25,7 @@ export default function Home() {
   const [appointments, setAppointments] = useState([]);
   const [doctorsMap, setDoctorsMap] = useState({});
   const [dataLoading, setDataLoading] = useState(false);
+  const [highlightedAppointmentId, setHighlightedAppointmentId] = useState(null);
 
   // Fetch user appointments and doctors catalog
   const loadPortalData = useCallback(async () => {
@@ -176,6 +177,7 @@ export default function Home() {
               appointments={appointments}
               doctorsMap={doctorsMap}
               isLoading={dataLoading}
+              highlightedAppointmentId={highlightedAppointmentId}
             />
           )}
 
@@ -183,13 +185,24 @@ export default function Home() {
             <AiReceptionistView
               user={user}
               onBookViaUi={() => setActiveTab("book")}
+              onBookingConfirmed={(newId) => {
+                if (newId) {
+                  setHighlightedAppointmentId(newId);
+                  window.setTimeout(() => setHighlightedAppointmentId(null), 2500);
+                }
+                loadPortalData();
+              }}
             />
           )}
 
           {activeTab === "book" && (
             <BookAppointmentView
               user={user}
-              onBookingSuccess={() => {
+              onBookingSuccess={(newId) => {
+                if (newId) {
+                  setHighlightedAppointmentId(newId);
+                  window.setTimeout(() => setHighlightedAppointmentId(null), 2500);
+                }
                 loadPortalData();
                 setActiveTab("appointments");
               }}
@@ -203,6 +216,7 @@ export default function Home() {
               onRefresh={loadPortalData}
               onNavigateToBook={() => setActiveTab("book")}
               isLoading={dataLoading}
+              highlightedAppointmentId={highlightedAppointmentId}
             />
           )}
 

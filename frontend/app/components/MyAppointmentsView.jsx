@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Calendar,
   Clock,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiRequest, parseApiError } from "../../lib/api";
 import { TableSkeleton } from "../../components/ui/Skeleton";
+import { gsap, useGSAP } from "../../lib/gsap";
 import { toast } from "sonner";
 
 export default function MyAppointmentsView({
@@ -21,7 +22,36 @@ export default function MyAppointmentsView({
   onRefresh,
   onNavigateToBook,
   isLoading = false,
+  highlightedAppointmentId = null,
 }) {
+  const tableRef = useRef(null);
+
+  useGSAP(
+    () => {
+      if (!highlightedAppointmentId || !tableRef.current) return;
+      const row = tableRef.current.querySelector("[data-highlighted-apt='true']");
+      if (!row) return;
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(
+          row,
+          {
+            backgroundColor: "#E6F2EE",
+            boxShadow: "inset 3px 0 0 0 #2A7B67",
+          },
+          {
+            backgroundColor: "#FFFFFF",
+            boxShadow: "inset 0 0 0 0 #2A7B67",
+            duration: 1.5,
+            ease: "power2.out",
+            clearProps: "backgroundColor,boxShadow",
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: tableRef, dependencies: [highlightedAppointmentId, appointments.length] },
+  );
   const [activeTab, setActiveTab] = useState("upcoming"); // "upcoming" | "history"
   const [rescheduleApt, setRescheduleApt] = useState(null);
   const [newDate, setNewDate] = useState(() => new Date().toISOString().split("T")[0]);
@@ -194,7 +224,7 @@ export default function MyAppointmentsView({
       </div>
 
       {/* Appointments Table Card */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+      <div ref={tableRef} className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -212,9 +242,16 @@ export default function MyAppointmentsView({
                   const doctorName = docInfo.name || apt.doctor_id;
                   const department = apt.service || docInfo.specialization || "General Medicine";
                   const { dateStr, timeStr } = formatDateTime(apt.appointment_start);
+                  const isHighlighted = highlightedAppointmentId && apt.appointment_id === highlightedAppointmentId;
 
                   return (
-                    <tr key={apt.appointment_id} className="transition-colors hover:bg-background/60">
+                    <tr
+                      key={apt.appointment_id}
+                      data-highlighted-apt={isHighlighted ? "true" : undefined}
+                      className={`transition-colors hover:bg-background/60 ${
+                        isHighlighted ? "bg-[#E6F2EE]" : ""
+                      }`}
+                    >
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-xs font-medium text-foreground">

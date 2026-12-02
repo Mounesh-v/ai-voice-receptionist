@@ -186,6 +186,35 @@ async def test_barge_in_cancellation_speed():
     print(f"test_barge_in_cancellation_speed OK ({elapsed_ms:.1f}ms)")
 
 
+async def test_deferred_checkpoint_followup_and_isolation():
+    from services.checkpoint_saver import DeferredMongoCheckpointer
+    from langgraph.checkpoint.memory import MemorySaver
+
+    class SlowInner(MemorySaver):
+        def put(self, config, checkpoint, metadata, new_versions):
+            time.sleep(0.25)
+            return super().put(config, checkpoint, metadata, new_versions)
+
+    cp = DeferredMongoCheckpointer(SlowInner())
+    cfg1 = {"configurable": {"thread_id": "conv-A", "checkpoint_ns": ""}}
+    cfg2 = {"configurable": {"thread_id": "conv-B", "checkpoint_ns": ""}}
+
+    ckpt1 = {"v": 1, "id": "ckpt-1", "ts": "2026-12-02T00:00:00Z", "channel_values": {"messages": [{"role": "user", "content": "Hi"}]}, "channel_versions": {"messages": 1}, "versions_seen": {}, "pending_sends": []}
+    await cp.aput(cfg1, ckpt1, {"source": "loop", "step": 1, "writes": {}}, {"messages": 1})
+    cp.schedule_flush("conv-A")
+
+    # Quick follow-up on conv-A must see ckpt-1, while conv-B must not be blocked by conv-A's 250ms flush!
+    t0 = time.perf_counter()
+    got_b = await cp.aget_tuple(cfg2)
+    b_ms = (time.perf_counter() - t0) * 1000.0
+    assert got_b is None and b_ms < 100.0, f"conv-B blocked by conv-A: {b_ms:.1f}ms"
+
+    got_a = await cp.aget_tuple(cfg1)
+    assert got_a is not None and got_a.checkpoint["channel_values"]["messages"][0]["content"] == "Hi"
+    await cp.flush_all()
+    print(f"test_deferred_checkpoint_followup_and_isolation OK (conv-B load {b_ms:.1f}ms)")
+
+
 async def main():
     test_noise_and_low_confidence_heuristics()
     test_ambiguous_doctor_and_keyterm_wer()
@@ -193,6 +222,7 @@ async def main():
     await test_mandatory_confirmation_and_correction()
     test_consecutive_failures_and_empty_stt_and_languages()
     await test_barge_in_cancellation_speed()
+    await test_deferred_checkpoint_followup_and_isolation()
     print("ALL ROBUSTNESS TESTS OK")
 
 

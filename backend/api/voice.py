@@ -21,7 +21,7 @@ from services.failsafe import (
     should_offer_handoff,
 )
 from services.memory.updater import schedule_memory_update
-from services.orchestrator import run_turn_stream
+from services.orchestrator import flush_conversation_checkpoint, run_turn_stream
 from services.perf_metrics import (
     add_metric,
     reset_turn_metrics,
@@ -752,6 +752,8 @@ async def voice(websocket: WebSocket):
                 })
             )
     finally:
+        with contextlib.suppress(Exception):
+            await flush_conversation_checkpoint(conversation_id)
         try:
             await run_in_threadpool(
                 end_conversation,

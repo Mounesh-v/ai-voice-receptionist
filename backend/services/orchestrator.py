@@ -709,6 +709,10 @@ async def generate_node(state: TurnState) -> dict:
     return {
         "response": answer,
         "reply_language": language,
+        "rag_context": "",
+        "memory_context": "",
+        "history": [],
+        "semantic_snippets": [],
         "messages": _append_exchange(
             state.get("messages"), transcript, answer
         ),
@@ -725,7 +729,7 @@ _graph = None
 
 
 def _get_checkpointer():
-    """MongoDB checkpointer (lazily created, failure-tolerant)."""
+    """MongoDB checkpointer wrapped with DeferredMongoCheckpointer."""
     global _checkpointer, _checkpointer_initialized
 
     if _checkpointer_initialized:
@@ -738,16 +742,17 @@ def _get_checkpointer():
 
         from config import MONGO_DB_NAME
         from database.mongodb import get_mongo_client
+        from services.checkpoint_saver import DeferredMongoCheckpointer
 
         client = get_mongo_client()
         if client is None:
             raise RuntimeError("MongoDB client unavailable")
 
-        _checkpointer = MongoDBSaver(client, db_name=MONGO_DB_NAME)
-        _wrap_checkpointer_metrics(_checkpointer)
+        inner = MongoDBSaver(client, db_name=MONGO_DB_NAME)
+        _checkpointer = DeferredMongoCheckpointer(inner)
         print(
-            "LangGraph MongoDB checkpointer ready "
-            f"(db={MONGO_DB_NAME})."
+            "LangGraph MongoDB checkpointer ready (deferred background flush, "
+            f"db={MONGO_DB_NAME})."
         )
 
     except Exception as error:
@@ -758,6 +763,20 @@ def _get_checkpointer():
         )
 
     return _checkpointer
+
+
+async def flush_conversation_checkpoint(conversation_id: str) -> None:
+    """Flush any pending checkpoint write for ``conversation_id``."""
+    cp = _checkpointer
+    if cp is not None and hasattr(cp, "flush_thread"):
+        await cp.flush_thread(str(conversation_id))
+
+
+async def flush_all_checkpoints() -> None:
+    """Flush all pending checkpoint writes on shutdown."""
+    cp = _checkpointer
+    if cp is not None and hasattr(cp, "flush_all"):
+        await cp.flush_all()
 
 
 def _wrap_checkpointer_metrics(cp: Any) -> None:
@@ -938,6 +957,9 @@ async def run_turn_stream(
                             yield {"type": "token", "delta": final_response}
 
         metrics.route = route
+        cp = _checkpointer
+        if cp is not None and hasattr(cp, "schedule_flush"):
+            cp.schedule_flush(str(conversation_id))
         yield {
             "type": "final",
             "response": final_response,

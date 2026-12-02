@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
     from database.redis import get_redis_client
     from services.embeddings import generate_embeddings, pre_warm_faq_embeddings
     from services.memory import semantic
-    from services.orchestrator import _get_graph
+    from services.orchestrator import _get_graph, flush_all_checkpoints
     from services.vector_store import init_vector_store, search_chunks
 
     try:
@@ -133,6 +133,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    await flush_all_checkpoints()
     await close_redis()
 
 

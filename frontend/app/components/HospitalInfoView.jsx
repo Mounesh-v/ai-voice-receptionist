@@ -65,6 +65,91 @@ const FALLBACK_INFO = {
   source_documents: [],
 };
 
+function cleanUiText(value) {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/-\s*\n\s*/g, "")
+    .replace(/^[\s•●▪◦\-–—*]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function formatSentence(value) {
+  const cleaned = cleanUiText(value);
+  if (!cleaned) return "";
+  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+function formatUploadDate(dateStr) {
+  if (!dateStr) return "";
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(parsed);
+}
+
+function formatHospitalInfoForUi(raw) {
+  const base = { ...FALLBACK_INFO, ...(raw && typeof raw === "object" ? raw : {}) };
+
+  const hours = Array.isArray(base.outpatient_hours)
+    ? base.outpatient_hours
+        .map((line) =>
+          cleanUiText(String(line)).replace(/^(?:opd|outpatient)\s*hours\s*:\s*/i, ""),
+        )
+        .filter(Boolean)
+    : [];
+
+  const departments = Array.isArray(base.departments)
+    ? base.departments
+        .filter((d) => d && cleanUiText(d.title))
+        .map((d) => ({
+          title: cleanUiText(d.title),
+          desc: formatSentence(d.desc) || "Specialized clinical consultation and care.",
+        }))
+    : [];
+
+  const highlights = Array.isArray(base.highlights)
+    ? base.highlights
+        .filter((h) => h && cleanUiText(h.label) && cleanUiText(h.value))
+        .map((h) => ({
+          label: cleanUiText(h.label),
+          value: formatSentence(h.value),
+        }))
+    : [];
+
+  const sourceDocs = Array.isArray(base.source_documents)
+    ? base.source_documents.map((doc) => ({
+        ...doc,
+        filename: cleanUiText(doc.filename || "Knowledge Document"),
+        category: cleanUiText(doc.category || "General Documents"),
+        formattedDate: formatUploadDate(doc.upload_date),
+      }))
+    : [];
+
+  return {
+    ...base,
+    hospital_name: cleanUiText(base.hospital_name) || FALLBACK_INFO.hospital_name,
+    tagline: cleanUiText(base.tagline),
+    description: formatSentence(base.description) || FALLBACK_INFO.description,
+    address: cleanUiText(base.address),
+    phone: cleanUiText(base.phone),
+    email: cleanUiText(base.email),
+    outpatient_hours: hours.length ? hours : FALLBACK_INFO.outpatient_hours,
+    emergency_badge: cleanUiText(base.emergency_badge) || FALLBACK_INFO.emergency_badge,
+    emergency_title: cleanUiText(base.emergency_title) || FALLBACK_INFO.emergency_title,
+    emergency_description:
+      formatSentence(base.emergency_description) || FALLBACK_INFO.emergency_description,
+    emergency_helpline: cleanUiText(base.emergency_helpline) || FALLBACK_INFO.emergency_helpline,
+    departments: departments.length ? departments : FALLBACK_INFO.departments,
+    highlights,
+    source_documents: sourceDocs,
+  };
+}
+
 function departmentIcon(title) {
   const lower = (title || "").toLowerCase();
   if (lower.includes("cardio") || lower.includes("heart")) return HeartPulse;
@@ -83,7 +168,7 @@ export default function HospitalInfoView({ onNavigateToBook }) {
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data && typeof data === "object") {
-          setInfo({ ...FALLBACK_INFO, ...data });
+          setInfo(formatHospitalInfoForUi(data));
         }
       })
       .catch(() => {
@@ -327,9 +412,9 @@ export default function HospitalInfoView({ onNavigateToBook }) {
                     </p>
                   </div>
                 </div>
-                {doc.upload_date && (
+                {(doc.formattedDate || doc.upload_date) && (
                   <span className="font-mono text-[11px] tabular-nums text-muted">
-                    {doc.upload_date}
+                    {doc.formattedDate || doc.upload_date}
                   </span>
                 )}
               </li>

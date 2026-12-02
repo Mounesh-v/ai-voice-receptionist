@@ -216,6 +216,76 @@ def _llm_extract_hospital_info(combined_text: str) -> dict[str, Any] | None:
     return None
 
 
+def _clean_ui_text(value: str) -> str:
+    """Strip PDF bullet artifacts, line-break hyphens, and excess whitespace."""
+    if not isinstance(value, str):
+        return ""
+    cleaned = re.sub(r"-\s*\n\s*", "", value)
+    cleaned = re.sub(r"^[\s•●▪◦\-–—*]+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def _format_sentence(value: str) -> str:
+    cleaned = _clean_ui_text(value)
+    if not cleaned:
+        return ""
+    if cleaned[0].islower():
+        cleaned = cleaned[0].upper() + cleaned[1:]
+    if cleaned[-1] not in ".!?":
+        cleaned = f"{cleaned}."
+    return cleaned
+
+
+def _format_hospital_info_for_ui(info: dict[str, Any]) -> dict[str, Any]:
+    """Normalize and format extracted hospital info fields for clean UI display."""
+    formatted = dict(info)
+
+    for key in ("hospital_name", "tagline", "address", "phone", "email", "emergency_badge", "emergency_title", "emergency_helpline"):
+        if isinstance(formatted.get(key), str):
+            formatted[key] = _clean_ui_text(formatted[key])
+
+    for key in ("description", "emergency_description"):
+        if isinstance(formatted.get(key), str) and formatted[key].strip():
+            formatted[key] = _format_sentence(formatted[key])
+
+    hours = formatted.get("outpatient_hours")
+    if isinstance(hours, list):
+        clean_hours: list[str] = []
+        for item in hours:
+            line = _clean_ui_text(str(item))
+            line = re.sub(r"^(?:opd|outpatient)\s*hours\s*:\s*", "", line, flags=re.IGNORECASE).strip()
+            if line and line not in clean_hours:
+                clean_hours.append(line)
+        formatted["outpatient_hours"] = clean_hours[:5]
+
+    depts = formatted.get("departments")
+    if isinstance(depts, list):
+        clean_depts: list[dict[str, str]] = []
+        for dept in depts:
+            if not isinstance(dept, dict):
+                continue
+            title = _clean_ui_text(str(dept.get("title", "")))
+            desc = _format_sentence(str(dept.get("desc", "")))
+            if title:
+                clean_depts.append({"title": title, "desc": desc})
+        formatted["departments"] = clean_depts[:6]
+
+    highlights = formatted.get("highlights")
+    if isinstance(highlights, list):
+        clean_hl: list[dict[str, str]] = []
+        for item in highlights:
+            if not isinstance(item, dict):
+                continue
+            label = _clean_ui_text(str(item.get("label", "")))
+            val = _format_sentence(str(item.get("value", "")))
+            if label and val:
+                clean_hl.append({"label": label, "value": val})
+        formatted["highlights"] = clean_hl[:4]
+
+    return formatted
+
+
 def _format_source_docs(docs: list[dict]) -> list[dict[str, Any]]:
     return [
         {
@@ -319,13 +389,13 @@ def extract_hospital_info_from_documents(
             if cleaned_hl:
                 merged["highlights"] = cleaned_hl[:4]
 
-    return {
+    return _format_hospital_info_for_ui({
         **merged,
         "business_id": business_id,
         "has_documents": True,
         "source_documents": _format_source_docs(docs),
         "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    })
 
 
 def refresh_hospital_info_from_db(business_id: str | None = None) -> dict[str, Any]:

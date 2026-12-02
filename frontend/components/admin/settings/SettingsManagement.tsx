@@ -255,7 +255,7 @@ export function SettingsManagement() {
             const Icon = item.icon;
             return (
               <a
-                className="flex min-h-10 items-center gap-2 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-raised hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="flex min-h-10 items-center gap-2 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-[#EEF1EC] hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                 href={`#${item.id}`}
                 key={item.id}
               >
@@ -318,8 +318,8 @@ export function SettingsManagement() {
           aria-live={feedback.type === "error" ? "assertive" : "polite"}
           className={`fixed bottom-5 right-5 z-40 flex max-w-[calc(100vw-2.5rem)] items-start gap-3 rounded-md border px-4 py-3 text-sm shadow-lg ${
             feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              ? "border-[#C2594A]/20 bg-[#FBECE9] text-[#C2594A]"
+              : "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
           }`}
           role={feedback.type === "error" ? "alert" : "status"}
         >

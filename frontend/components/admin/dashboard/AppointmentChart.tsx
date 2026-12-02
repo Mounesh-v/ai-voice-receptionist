@@ -72,25 +72,25 @@ export function AppointmentChart({
             data={chartData}
             margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
           >
-            <CartesianGrid stroke="#e5e2dc" strokeDasharray="3 3" />
+            <CartesianGrid stroke="#E2E7E1" strokeDasharray="3 3" />
             <XAxis
               axisLine={false}
               dataKey="label"
-              tick={{ fill: "#636e7b", fontSize: 12 }}
+              tick={{ fill: "#5D6E68", fontSize: 12 }}
               tickLine={false}
             />
             <YAxis
               allowDecimals={false}
               axisLine={false}
-              tick={{ fill: "#636e7b", fontSize: 12 }}
+              tick={{ fill: "#5D6E68", fontSize: 12 }}
               tickLine={false}
               width={42}
             />
             <Tooltip
               contentStyle={{
-                border: "1px solid rgba(17, 27, 39, 0.09)",
+                border: "1px solid #E2E7E1",
                 borderRadius: 8,
-                color: "#111b27",
+                color: "#162420",
                 fontSize: 12,
               }}
             />
@@ -101,7 +101,7 @@ export function AppointmentChart({
             <Line
               dataKey="completed"
               name="Completed"
-              stroke="#0c6b75"
+              stroke="#2A7B67"
               strokeWidth={2}
               dot={{ r: 3, strokeWidth: 0 }}
               activeDot={{ r: 5 }}
@@ -109,7 +109,7 @@ export function AppointmentChart({
             <Line
               dataKey="pending"
               name="Pending"
-              stroke="#E6A23C"
+              stroke="#D97736"
               strokeWidth={2}
               dot={{ r: 3, strokeWidth: 0 }}
               activeDot={{ r: 5 }}
@@ -117,7 +117,7 @@ export function AppointmentChart({
             <Line
               dataKey="cancelled"
               name="Cancelled"
-              stroke="#C65B62"
+              stroke="#C2594A"
               strokeWidth={2}
               dot={{ r: 3, strokeWidth: 0 }}
               activeDot={{ r: 5 }}

@@ -38,7 +38,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <button
             aria-label="Open navigation menu"
-            className="rounded-md p-2 text-muted transition-colors hover:bg-surface-raised hover:text-primary md:hidden"
+            className="rounded-md p-2 text-muted transition-colors hover:bg-[#EEF1EC] hover:text-primary md:hidden"
             onClick={onOpenMenu}
             type="button"
           >
@@ -87,7 +87,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
           <div className="flex items-center gap-2.5 md:gap-3">
             <div
               aria-label={`Admin profile: ${displayName}`}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xs font-semibold text-accent"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E6F2EE] text-xs font-semibold text-[#2A7B67]"
             >
               {initials}
             </div>
@@ -101,7 +101,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
             </div>
             <button
               aria-label="Log out"
-              className="rounded-md p-2 text-muted transition-colors hover:bg-surface-raised hover:text-primary"
+              className="rounded-md p-2 text-muted transition-colors hover:bg-[#EEF1EC] hover:text-primary"
               onClick={() => void handleLogout()}
               title="Log out"
               type="button"

@@ -26,7 +26,7 @@ export function CancelConfirmationDialog({
         className="relative z-10 w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-xl"
         role="alertdialog"
       >
-        <span className="flex size-11 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+        <span className="flex size-11 items-center justify-center rounded-full bg-[#FDF1E8] text-[#D97736]">
           <AlertTriangle aria-hidden="true" size={21} />
         </span>
         <h2

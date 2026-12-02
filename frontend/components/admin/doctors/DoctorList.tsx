@@ -152,7 +152,7 @@ export function DoctorList({
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1050px] text-left">
-          <thead className="bg-surface-raised/60 text-xs font-medium text-muted">
+          <thead className="bg-[#EEF1EC] text-xs font-medium text-muted">
             <tr>
               <th className="px-5 py-3" scope="col">Doctor</th>
               <th className="px-4 py-3" scope="col">Doctor ID</th>

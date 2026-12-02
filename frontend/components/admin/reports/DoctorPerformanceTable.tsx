@@ -95,7 +95,7 @@ export function DoctorPerformanceTable({
 
       <div className="hidden overflow-x-auto rounded-lg border border-border bg-card md:block">
         <table className="w-full min-w-[820px] border-collapse text-left">
-          <thead className="bg-surface-raised/60">
+          <thead className="bg-[#EEF1EC]">
             <tr>
               {columns.map((column) => (
                 <th
@@ -125,7 +125,7 @@ export function DoctorPerformanceTable({
           </thead>
           <tbody className="divide-y divide-border">
             {doctors.map((doctor) => (
-              <tr className="transition-colors hover:bg-surface-raised/40" key={doctor.id}>
+              <tr className="transition-colors hover:bg-[#EEF1EC]/50" key={doctor.id}>
                 <td className="px-4 py-3.5 text-xs font-medium text-primary">
                   {doctor.name}
                 </td>
@@ -175,7 +175,7 @@ export function DoctorPerformanceTable({
 }
 function CompletionRate({ rate }: { rate: number }) {
   return (
-    <span className="inline-flex min-w-16 items-center justify-center rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
+    <span className="inline-flex min-w-16 items-center justify-center rounded-md bg-[#E6F2EE] px-2 py-1 text-xs font-semibold text-[#2A7B67]">
       {rate.toFixed(1)}%
     </span>
   );
@@ -198,7 +198,7 @@ function DoctorMetric({
 
 function EmptyDoctors() {
   return (
-    <div className="rounded-md bg-surface-raised/60 px-4 py-10 text-center">
+    <div className="rounded-md bg-[#EEF1EC]/60 px-4 py-10 text-center">
       <p className="text-sm font-medium text-primary">No doctors found</p>
       <p className="mt-1 text-xs text-muted">
         Choose another department to see performance records.

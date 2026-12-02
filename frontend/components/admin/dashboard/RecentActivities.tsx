@@ -42,7 +42,7 @@ export function RecentActivities({
 
           return (
             <li className="flex gap-3" key={activity.id}>
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-raised text-accent">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#EEF1EC] text-[#2A7B67]">
                 <Icon aria-hidden="true" size={17} strokeWidth={1.5} />
               </span>
               <div className="min-w-0 flex-1">

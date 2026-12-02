@@ -197,12 +197,12 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
             />
           </SettingsField>
           {error && (
-            <p className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700" role="alert">
+            <p className="rounded-md bg-[#FBECE9] px-3 py-2 text-xs text-[#C2594A]" role="alert">
               {error}
             </p>
           )}
           {success && (
-            <p className="rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700" role="status">
+            <p className="rounded-md bg-[#E6F2EE] px-3 py-2 text-xs text-[#2A7B67]" role="status">
               {success}
             </p>
           )}

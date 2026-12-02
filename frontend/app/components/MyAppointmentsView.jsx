@@ -139,8 +139,8 @@ export default function MyAppointmentsView({
           role="status"
           className={`flex items-center gap-2 rounded-lg border p-3 text-xs font-medium ${
             actionFeedback.type === "success"
-              ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-800"
+              ? "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
+              : "border-[#C2594A]/20 bg-[#FBECE9] text-[#C2594A]"
           }`}
         >
           {actionFeedback.type === "success" ? (
@@ -221,10 +221,10 @@ export default function MyAppointmentsView({
                         <span
                           className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${
                             apt.status === "scheduled"
-                              ? "border-accent/25 bg-accent/10 text-accent"
+                              ? "border-[#D97736]/25 bg-[#FDF1E8] text-[#D97736]"
                               : apt.status === "completed"
-                              ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
-                              : "border-red-200 bg-red-50 text-red-700"
+                              ? "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
+                              : "border-[#C2594A]/20 bg-[#FBECE9] text-[#C2594A]"
                           }`}
                         >
                           {apt.status === "scheduled" ? "Upcoming" : apt.status}
@@ -250,7 +250,7 @@ export default function MyAppointmentsView({
                               type="button"
                               disabled={actionLoading}
                               onClick={() => handleCancelAppointment(apt.appointment_id)}
-                              className="font-medium text-red-700 hover:underline disabled:opacity-40"
+                              className="font-medium text-[#C2594A] hover:underline disabled:opacity-40"
                             >
                               Cancel
                             </button>

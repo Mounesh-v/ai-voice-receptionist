@@ -56,7 +56,7 @@ export function AppearanceSettings({
           onChange={onSidebarCollapsedChange}
         />
       </div>
-      <div className="flex items-start gap-2 rounded-md bg-surface-raised/60 px-3 py-2.5 text-xs leading-5 text-muted">
+      <div className="flex items-start gap-2 rounded-md bg-[#EEF1EC]/60 px-3 py-2.5 text-xs leading-5 text-muted">
         <PanelLeft aria-hidden="true" className="mt-0.5 shrink-0 text-accent" size={15} strokeWidth={1.5} />
         <p>The sidebar can also be expanded or collapsed using its control.</p>
       </div>

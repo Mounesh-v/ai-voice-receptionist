@@ -64,7 +64,7 @@ export function ReportStats({
               <span className="flex size-10 items-center justify-center rounded-md bg-accent/10 text-accent">
                 <Icon aria-hidden="true" size={19} strokeWidth={1.5} />
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2A7B67]">
                 <TrendingUp aria-hidden="true" size={14} strokeWidth={1.5} />
                 {stat.change}
               </span>

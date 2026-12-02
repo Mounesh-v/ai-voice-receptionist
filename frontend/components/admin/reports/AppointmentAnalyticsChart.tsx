@@ -37,7 +37,7 @@ export function AppointmentAnalyticsChart({
             Total, completed, pending and cancelled appointments
           </p>
         </div>
-        <span className="rounded-md border border-border bg-surface-raised/60 px-2.5 py-1 text-[11px] font-medium text-muted">
+        <span className="rounded-md border border-border bg-[#EEF1EC] px-2.5 py-1 text-[11px] font-medium text-muted">
           {rangeLabel}
         </span>
       </div>
@@ -45,7 +45,7 @@ export function AppointmentAnalyticsChart({
         <div aria-label={`${rangeLabel} appointment trend chart`} className="h-[290px] w-full">
           <ResponsiveContainer height="100%" width="100%">
             <LineChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-              <CartesianGrid stroke="#E5EAF0" strokeDasharray="3 3" />
+              <CartesianGrid stroke="#E2E7E1" strokeDasharray="3 3" />
               <XAxis
                 axisLine={false}
                 dataKey="label"
@@ -71,14 +71,14 @@ export function AppointmentAnalyticsChart({
               <Line
                 dataKey="total"
                 name="Total"
-                stroke="#14283F"
+                stroke="#1C352D"
                 strokeWidth={2.5}
                 dot={{ r: 3 }}
               />
               <Line
                 dataKey="completed"
                 name="Completed"
-                stroke="#087E8B"
+                stroke="#2A7B67"
                 strokeWidth={2}
                 dot={false}
               />
@@ -92,7 +92,7 @@ export function AppointmentAnalyticsChart({
               <Line
                 dataKey="cancelled"
                 name="Cancelled"
-                stroke="#C65B62"
+                stroke="#C2594A"
                 strokeWidth={2}
                 dot={false}
               />
@@ -100,7 +100,7 @@ export function AppointmentAnalyticsChart({
           </ResponsiveContainer>
         </div>
       ) : (
-        <div className="flex h-[290px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
+        <div className="flex h-[290px] items-center justify-center rounded-md bg-[#EEF1EC]/60 text-sm text-muted">
           No appointment data is available for this range.
         </div>
       )}

@@ -67,7 +67,7 @@ export default function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate("receptionist")}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               <Mic className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Talk to Voice Receptionist</span>
@@ -75,7 +75,7 @@ export default function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate("appointments")}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E2E7E1] bg-[#F7F8F5] px-4 text-sm font-medium text-[#162420] transition-colors hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               <span>Manage appointments</span>
               <ArrowRight className="h-4 w-4 text-muted" strokeWidth={1.5} aria-hidden="true" />
@@ -146,7 +146,7 @@ export default function DashboardView({
                         </p>
                         <h4 className="text-sm font-medium text-foreground">{doctorName}</h4>
                         <p className="mt-0.5 flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted">
-                          <Clock className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                          <Clock className="h-3.5 w-3.5 text-[#D97736]" strokeWidth={1.5} aria-hidden="true" />
                           <span>
                             {dateStr} · {timeStr}
                           </span>
@@ -157,7 +157,7 @@ export default function DashboardView({
                     <button
                       type="button"
                       onClick={() => onNavigate("appointments")}
-                      className="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="h-8 rounded-lg border border-[#E2E7E1] bg-white px-3 text-xs font-medium text-[#162420] transition-colors hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
                     >
                       Details
                     </button>
@@ -227,10 +227,10 @@ export default function DashboardView({
                     </div>
 
                     <span
-                      className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium ${
+                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
                         apt.status === "cancelled"
-                          ? "border-red-200 bg-red-50 text-red-700"
-                          : "border-emerald-700/20 bg-emerald-50 text-emerald-800"
+                          ? "bg-[#FBECE9] text-[#C2594A]"
+                          : "bg-[#E6F2EE] text-[#2A7B67]"
                       }`}
                     >
                       {apt.status === "cancelled" ? "Cancelled" : "Completed"}

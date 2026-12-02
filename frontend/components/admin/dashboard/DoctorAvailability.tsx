@@ -1,9 +1,9 @@
 import { Clock3 } from "lucide-react";
 
 const statusClassNames = {
-  Available: "bg-emerald-50 text-emerald-700",
-  "In consultation": "bg-accent/10 text-accent",
-  "Off duty": "bg-surface-raised text-muted",
+  Available: "bg-[#E6F2EE] text-[#2A7B67]",
+  "In consultation": "bg-[#FDF1E8] text-[#D97736]",
+  "Off duty": "bg-[#EEF1EC] text-[#5D6E68]",
 };
 
 type AvailabilityDoctor = {

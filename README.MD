@@ -2,6 +2,8 @@
 
 An AI-powered voice receptionist for hospitals and businesses. Handles real-time, multilingual voice conversations (English + 10 Indian languages), answers questions using a Retrieval-Augmented Generation (RAG) system built on indexed business documents, and manages patient appointments through a continuous, hands-free voice interface — plus a full patient portal and admin dashboard.
 
+> **Design Credits:** Frontend UI system guided by [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed under CC BY 4.0.
+
 ---
 
 ## Table of Contents

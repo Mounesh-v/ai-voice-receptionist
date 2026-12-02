@@ -9,9 +9,9 @@ import {
 } from "@/data/dashboard";
 
 const statusClassNames: Record<AppointmentStatus, string> = {
-  Completed: "bg-emerald-50 text-emerald-700",
-  Pending: "bg-amber-50 text-amber-700",
-  Cancelled: "bg-rose-50 text-rose-700",
+  Completed: "bg-[#E6F2EE] text-[#2A7B67]",
+  Pending: "bg-[#FDF1E8] text-[#D97736]",
+  Cancelled: "bg-[#FBECE9] text-[#C2594A]",
 };
 
 export function RecentAppointments({
@@ -108,7 +108,7 @@ export function RecentAppointments({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] border-collapse text-left text-sm">
           <thead>
-            <tr className="bg-surface-raised/60 text-xs font-medium text-muted">
+            <tr className="bg-[#EEF1EC] text-xs font-medium text-muted">
               <th className="px-5 py-3">Patient name</th>
               <th className="px-5 py-3">Doctor</th>
               <th className="px-5 py-3">Department</th>
@@ -120,7 +120,7 @@ export function RecentAppointments({
           </thead>
           <tbody className="divide-y divide-border">
             {filteredAppointments.map((appointment) => (
-              <tr className="text-text transition-colors hover:bg-surface-raised/40" key={appointment.id}>
+              <tr className="text-text transition-colors hover:bg-[#EEF1EC]/50" key={appointment.id}>
                 <td className="whitespace-nowrap px-5 py-3.5 font-medium">
                   {appointment.patient}
                 </td>

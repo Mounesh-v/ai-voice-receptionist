@@ -1,45 +1,66 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f5f2;
-  --foreground: #111b27;
-  --primary: #111b27;
-  --secondary: #0c6b75;
-  --accent: #0c6b75;
-  --accent-hover: #09565e;
-  --accent-soft: rgba(12, 107, 117, 0.08);
-  --surface-sidebar: #111b27;
-  --surface-raised: #efede8;
-  --card: #ffffff;
-  --border: rgba(17, 27, 39, 0.09);
-  --text: #3d4856;
-  --muted: #636e7b;
-  --positive: #15803d;
-  --negative: #b91c1c;
-  --warning: #b45309;
+  --bg-canvas: #F7F8F5;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EEF1EC;
+  --bg-sidebar: #1C352D;
+  --bg-sidebar-active: #27483E;
+  --accent-primary: #2A7B67;
+  --accent-hover: #216353;
+  --accent-soft: #E6F2EE;
+  --accent-secondary: #D97736;
+  --accent-secondary-soft: #FDF1E8;
+  --accent-danger: #C2594A;
+  --accent-danger-soft: #FBECE9;
+  --text-primary: #162420;
+  --text-muted: #5D6E68;
+  --border-subtle: #E2E7E1;
+
+  /* Compatibility aliases for existing admin components */
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+  --primary: var(--text-primary);
+  --secondary: var(--accent-primary);
+  --card: var(--bg-surface);
+  --border: var(--border-subtle);
+  --text: var(--text-primary);
+  --muted: var(--text-muted);
   --ease-unslop: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-secondary: var(--secondary);
-  --color-accent: var(--accent);
-  --color-surface-raised: var(--surface-raised);
-  --color-surface-sidebar: var(--surface-sidebar);
-  --color-card: var(--card);
-  --color-border: var(--border);
-  --color-text: var(--text);
-  --color-muted: var(--muted);
-  --font-sans: var(--font-plex-sans), "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--accent-primary);
+  --color-card: var(--bg-surface);
+  --color-border: var(--border-subtle);
+  --color-text: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-sidebar: var(--bg-sidebar);
+  --color-sidebar-active: var(--bg-sidebar-active);
+  --color-jade: var(--accent-primary);
+  --color-jade-hover: var(--accent-hover);
+  --color-ochre: var(--accent-secondary);
+  --font-heading: var(--font-jakarta), "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, sans-serif;
+  --font-body: var(--font-inter), "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, sans-serif;
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: var(--font-heading);
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {

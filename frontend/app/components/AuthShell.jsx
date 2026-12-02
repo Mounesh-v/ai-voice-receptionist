@@ -1,22 +1,14 @@
-import { Stethoscope } from "lucide-react";
-
 export default function AuthShell({ title, subtitle, children }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white">
-            <Stethoscope className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+    <div className="flex min-h-screen items-center justify-center bg-[#F7F8F5] px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-[#E2E7E1] bg-white p-8 shadow-[0_1px_2px_rgba(22,36,32,0.04)]">
+        <div className="text-center">
+          <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-[#E6F2EE] px-3 py-1 text-xs font-medium text-[#2A7B67]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2A7B67]" />
+            <span>MediVoice</span>
           </div>
-          <div>
-            <p className="text-sm font-semibold leading-none text-foreground">MediVoice</p>
-            <p className="mt-0.5 text-xs text-muted">City Care Hospital</p>
-          </div>
-        </div>
-
-        <div className="mt-6">
-          <h1 className="text-2xl font-medium tracking-tight text-foreground">{title}</h1>
-          <p className="mt-1.5 text-sm text-text">{subtitle}</p>
+          <h1 className="mt-4 font-heading text-2xl font-semibold text-[#162420]">{title}</h1>
+          <p className="mt-2 text-sm text-[#5D6E68]">{subtitle}</p>
         </div>
         {children}
       </div>
@@ -36,7 +28,7 @@ export function AuthField({
 }) {
   return (
     <label className="block" htmlFor={id}>
-      <span className="text-sm font-medium text-foreground">{label}</span>
+      <span className="text-sm font-medium text-[#162420]">{label}</span>
       <input
         id={id}
         type={type}
@@ -46,7 +38,7 @@ export function AuthField({
         placeholder={placeholder}
         minLength={minLength}
         required
-        className="mt-1.5 w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted focus:border-accent focus:bg-card focus:ring-2 focus:ring-accent/15"
+        className="mt-1.5 w-full rounded-xl border border-[#E2E7E1] bg-[#F7F8F5] px-3.5 py-2.5 text-sm text-[#162420] outline-none placeholder:text-[#5D6E68]/70 transition-colors focus:border-[#2A7B67] focus:bg-white focus:ring-2 focus:ring-[#2A7B67]/15"
       />
     </label>
   );
@@ -57,9 +49,9 @@ export function AuthButton({ children, loading }) {
     <button
       type="submit"
       disabled={loading}
-      className="mt-6 h-10 w-full rounded-lg bg-accent px-4 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+      className="mt-6 w-full rounded-xl hover:bg-[#0c5f4a] px-4 py-2.5 text-sm font-semibold text-white  transition-colors bg-[#216353] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      {loading ? "Signing in" : children}
+      {loading ? "Please wait..." : children}
     </button>
   );
 }

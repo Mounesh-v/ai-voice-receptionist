@@ -99,7 +99,7 @@ export function DocumentUpload({
         className={`rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors sm:px-6 ${
           isDragging
             ? "border-accent bg-accent/5"
-            : "border-border bg-surface-raised/60"
+            : "border-border bg-[#EEF1EC]/60"
         } ${uploading ? "pointer-events-none opacity-70" : ""}`}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -217,11 +217,11 @@ export function DocumentUpload({
             aria-valuemax={100}
             aria-valuemin={0}
             aria-valuenow={progress}
-            className="mt-2 h-2 overflow-hidden rounded-full bg-surface-raised"
+            className="mt-2 h-2 overflow-hidden rounded-full bg-[#EEF1EC]"
             role="progressbar"
           >
             <div
-              className="h-full rounded-full bg-secondary transition-[width]"
+              className="h-full rounded-full bg-[#2A7B67] transition-[width]"
               style={{ width: `${progress}%` }}
             />
           </div>

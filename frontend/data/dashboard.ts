@@ -57,19 +57,19 @@ export const appointmentStatusData: Record<
   { name: AppointmentStatus; value: number; color: string }[]
 > = {
   "7d": [
-    { name: "Completed", value: 193, color: "#087E8B" },
-    { name: "Pending", value: 58, color: "#E6A23C" },
-    { name: "Cancelled", value: 20, color: "#C65B62" },
+    { name: "Completed", value: 193, color: "#2A7B67" },
+    { name: "Pending", value: 58, color: "#D97736" },
+    { name: "Cancelled", value: 20, color: "#C2594A" },
   ],
   "30d": [
-    { name: "Completed", value: 902, color: "#087E8B" },
-    { name: "Pending", value: 244, color: "#E6A23C" },
-    { name: "Cancelled", value: 98, color: "#C65B62" },
+    { name: "Completed", value: 902, color: "#2A7B67" },
+    { name: "Pending", value: 244, color: "#D97736" },
+    { name: "Cancelled", value: 98, color: "#C2594A" },
   ],
   "90d": [
-    { name: "Completed", value: 4338, color: "#087E8B" },
-    { name: "Pending", value: 1163, color: "#E6A23C" },
-    { name: "Cancelled", value: 492, color: "#C65B62" },
+    { name: "Completed", value: 4338, color: "#2A7B67" },
+    { name: "Pending", value: 1163, color: "#D97736" },
+    { name: "Cancelled", value: 492, color: "#C2594A" },
   ],
 };
 

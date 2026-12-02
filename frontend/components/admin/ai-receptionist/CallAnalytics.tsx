@@ -58,9 +58,9 @@ export function CallAnalytics({
                 }}
               />
               <Legend iconType="circle" wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-              <Line dataKey="incoming" name="Incoming" stroke="#14283F" strokeWidth={2} dot={false} />
-              <Line dataKey="successful" name="Successful" stroke="#087E8B" strokeWidth={2} dot={false} />
-              <Line dataKey="missed" name="Missed" stroke="#C65B62" strokeWidth={2} dot={false} />
+              <Line dataKey="incoming" name="Incoming" stroke="#1C352D" strokeWidth={2} dot={false} />
+              <Line dataKey="successful" name="Successful" stroke="#2A7B67" strokeWidth={2} dot={false} />
+              <Line dataKey="missed" name="Missed" stroke="#D97736" strokeWidth={2} dot={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -104,7 +104,7 @@ export function CallAnalytics({
                   fontSize: 12,
                 }}
               />
-              <Bar dataKey="value" fill="#087E8B" name="Calls" radius={[0, 3, 3, 0]} />
+              <Bar dataKey="value" fill="#2A7B67" name="Calls" radius={[0, 3, 3, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

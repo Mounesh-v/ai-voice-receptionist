@@ -196,8 +196,8 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
       </div>
 
       {bookedDetails ? (
-        <div className="rounded-2xl border border-emerald-700/20 bg-card p-8 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+        <div className="rounded-2xl border border-[#2A7B67]/20 bg-white p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E6F2EE] text-[#2A7B67]">
             <CheckCircle className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" />
           </div>
           <h3 className="mt-4 text-lg font-medium text-foreground">
@@ -354,7 +354,7 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
             {errorMessage && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+                className="flex items-center gap-2 rounded-lg border border-[#C2594A]/20 bg-[#FBECE9] p-3 text-xs text-[#C2594A]"
               >
                 <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                 <span>{errorMessage}</span>

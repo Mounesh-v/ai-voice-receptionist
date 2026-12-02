@@ -36,15 +36,15 @@ export function AppointmentConversion({
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={conversionPercent}
-        className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised"
+        className="mt-3 h-2 overflow-hidden rounded-full bg-[#EEF1EC]"
         role="progressbar"
       >
         <div
-          className="h-full rounded-full bg-secondary transition-[width]"
+          className="h-full rounded-full bg-[#2A7B67] transition-[width]"
           style={{ width: `${clamped}%` }}
         />
       </div>
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-emerald-700">
+      <p className="mt-3 flex items-center gap-1.5 text-xs text-[#2A7B67]">
         <TrendingUp aria-hidden="true" size={14} />
         {totalCalls > 0
           ? `${bookings} of ${totalCalls} sessions resulted in a booking`

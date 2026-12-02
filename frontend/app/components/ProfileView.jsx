@@ -102,7 +102,7 @@ export default function ProfileView({ user }) {
           {saved && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-lg border border-emerald-700/20 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+              className="flex items-center gap-2 rounded-lg border border-[#2A7B67]/20 bg-[#E6F2EE] px-3.5 py-2.5 text-xs font-medium text-[#2A7B67]"
             >
               <CheckCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
               <span>Profile changes saved</span>

@@ -51,7 +51,7 @@ export function DocumentPreview({
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
-          <div className="min-h-72 overflow-hidden rounded-md border border-border bg-surface-raised">
+          <div className="min-h-72 overflow-hidden rounded-md border border-border bg-[#EEF1EC]">
             {documentRecord.objectUrl ? (
               <iframe
                 className="h-[65vh] min-h-72 w-full bg-white"
@@ -70,7 +70,7 @@ export function DocumentPreview({
               </div>
             )}
           </div>
-          <aside aria-label="Document metadata" className="rounded-md border border-border bg-surface-raised/60 p-4">
+          <aside aria-label="Document metadata" className="rounded-md border border-border bg-[#EEF1EC]/60 p-4">
             <h3 className="text-xs font-semibold text-primary">Document details</h3>
             <dl className="mt-3 space-y-3">
               <Metadata label="Category" value={documentRecord.category} />

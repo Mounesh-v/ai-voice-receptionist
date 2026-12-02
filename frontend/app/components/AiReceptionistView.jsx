@@ -809,16 +809,16 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
           <span
             role="status"
             aria-live="polite"
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
               isSessionActive
-                ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
-                : "border-border bg-background text-muted"
+                ? "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
+                : "border-[#E2E7E1] bg-[#EEF1EC] text-[#5D6E68]"
             }`}
           >
             <span
               aria-hidden="true"
               className={`h-1.5 w-1.5 rounded-full ${
-                isSessionActive ? "bg-emerald-600" : "bg-muted"
+                isSessionActive ? "bg-[#2A7B67]" : "bg-[#5D6E68]"
               }`}
             />
             {connectionStatus}
@@ -870,9 +870,9 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                   className={`w-1 rounded-full transition-colors duration-200 ${
                     isSessionActive
                       ? assistantState === "speaking"
-                        ? "bg-accent mic-bar"
-                        : "bg-foreground/70"
-                      : "bg-border"
+                        ? "bg-[#D97736] mic-bar"
+                        : "bg-[#2A7B67]"
+                      : "bg-[#E2E7E1]"
                   }`}
                   style={{
                     height: isSessionActive
@@ -893,21 +893,21 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               {isSessionActive && !assistantState && (
                 <span
                   aria-hidden="true"
-                  className="mic-pulse pointer-events-none absolute h-24 w-24 rounded-full border border-accent/40"
+                  className="mic-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-[#D97736]/60"
                 />
               )}
               <button
                 type="button"
                 onClick={isSessionActive ? endSession : startSession}
                 aria-label={isSessionActive ? "Stop voice session" : "Start voice session"}
-                className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 active:scale-[0.98] ${
+                className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67] focus-visible:ring-offset-2 active:scale-[0.98] ${
                   isSessionActive
                     ? assistantState === "thinking"
-                      ? "bg-[#b45309]"
+                      ? "bg-[#D97736]"
                       : assistantState === "speaking"
-                      ? "bg-accent"
-                      : "bg-[#b91c1c] hover:bg-[#991b1b]"
-                    : "bg-accent hover:bg-[#09565e]"
+                      ? "bg-[#2A7B67]"
+                      : "bg-[#C2594A] hover:bg-[#A94A3C]"
+                    : "bg-[#2A7B67] hover:bg-[#216353]"
                 }`}
               >
                 {isSessionActive ? (
@@ -945,7 +945,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             {error && (
               <div
                 role="alert"
-                className="mt-4 flex w-full items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-left text-xs text-red-800"
+                className="mt-4 flex w-full items-start gap-2 rounded-lg border border-[#C2594A]/25 bg-[#FBECE9] px-3.5 py-2.5 text-left text-xs text-[#C2594A]"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                 <span>{error}</span>
@@ -968,7 +968,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                   key={i}
                   type="button"
                   onClick={() => setTextInput(query)}
-                  className="w-full rounded-lg border border-transparent bg-background px-3 py-2 text-left text-xs text-text transition-colors hover:border-border hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="w-full rounded-lg border border-transparent bg-[#F7F8F5] px-3 py-2 text-left text-xs text-[#3D4B45] transition-colors hover:border-[#E2E7E1] hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
                 >
                   {query}
                 </button>
@@ -1031,7 +1031,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                     <p>{msg.text}</p>
                     <span
                       className={`mt-1 block font-mono text-[11px] tabular-nums ${
-                        isAi ? "text-muted" : "text-slate-300"
+                        isAi ? "text-[#5D6E68]" : "text-white/75"
                       }`}
                     >
                       {msg.time}
@@ -1101,10 +1101,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                       onClick={() => handleSelectSuggestion(opt)}
                       aria-pressed={isSelected}
                       aria-label={`${opt.label}${opt.sublabel ? `, ${opt.sublabel}` : ""}${isSelected ? " (pre-selected)" : ""}`}
-                      className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67] ${
                         isSelected
-                          ? "border-accent bg-accent text-white"
-                          : "border-border bg-card text-foreground hover:border-accent hover:bg-surface-raised"
+                          ? "border-[#2A7B67] bg-[#2A7B67] text-white"
+                          : "border-[#E2E7E1] bg-white text-[#162420] hover:border-[#2A7B67] hover:bg-[#EEF1EC]"
                       }`}
                     >
                       <span className="block font-medium">{opt.label}</span>
@@ -1150,7 +1150,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                   <button
                     type="submit"
                     disabled={!otherText.trim()}
-                    className="h-9 rounded-lg bg-accent px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#09565e] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="h-9 rounded-lg bg-[#2A7B67] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#216353] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
                   >
                     Send
                   </button>
@@ -1177,7 +1177,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 type="submit"
                 disabled={!textInput.trim() || sendingText}
                 aria-label="Send message"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition-colors hover:bg-[#09565e] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2A7B67] text-white transition-colors hover:bg-[#216353] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
               >
                 {sendingText ? (
                   <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />

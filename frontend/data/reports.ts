@@ -25,14 +25,14 @@ const departmentNames = [
 ];
 
 const departmentColors = [
-  "#087E8B",
-  "#14283F",
+  "#2A7B67",
+  "#1C352D",
   "#3F9C95",
   "#5F8FB4",
   "#8BB8AD",
   "#D3A54A",
   "#8E9BB0",
-  "#C65B62",
+  "#C2594A",
 ];
 
 function createDepartmentMetrics(counts: number[]): DepartmentMetric[] {
@@ -76,10 +76,10 @@ export const reportAnalytics: Record<ReportDateRange, ReportAnalyticsPeriod> = {
       { label: "Sun", calls: 150, successful: 133, missed: 4, bookings: 46 },
     ],
     aiOutcomes: [
-      { name: "Appointment booked", value: 386, color: "#087E8B" },
-      { name: "General enquiry", value: 492, color: "#14283F" },
+      { name: "Appointment booked", value: 386, color: "#2A7B67" },
+      { name: "General enquiry", value: 492, color: "#1C352D" },
       { name: "Call transferred", value: 214, color: "#D3A54A" },
-      { name: "Unresolved query", value: 156, color: "#C65B62" },
+      { name: "Unresolved query", value: 156, color: "#C2594A" },
     ],
   },
   "30d": {
@@ -103,10 +103,10 @@ export const reportAnalytics: Record<ReportDateRange, ReportAnalyticsPeriod> = {
       { label: "Nov 9", calls: 744, successful: 648, missed: 23, bookings: 231 },
     ],
     aiOutcomes: [
-      { name: "Appointment booked", value: 1482, color: "#087E8B" },
-      { name: "General enquiry", value: 1894, color: "#14283F" },
+      { name: "Appointment booked", value: 1482, color: "#2A7B67" },
+      { name: "General enquiry", value: 1894, color: "#1C352D" },
       { name: "Call transferred", value: 826, color: "#D3A54A" },
-      { name: "Unresolved query", value: 594, color: "#C65B62" },
+      { name: "Unresolved query", value: 594, color: "#C2594A" },
     ],
   },
   "90d": {
@@ -135,10 +135,10 @@ export const reportAnalytics: Record<ReportDateRange, ReportAnalyticsPeriod> = {
       { label: "Nov 2", calls: 2072, successful: 1805, missed: 48, bookings: 646 },
     ],
     aiOutcomes: [
-      { name: "Appointment booked", value: 5668, color: "#087E8B" },
-      { name: "General enquiry", value: 7234, color: "#14283F" },
+      { name: "Appointment booked", value: 5668, color: "#2A7B67" },
+      { name: "General enquiry", value: 7234, color: "#1C352D" },
       { name: "Call transferred", value: 3148, color: "#D3A54A" },
-      { name: "Unresolved query", value: 2190, color: "#C65B62" },
+      { name: "Unresolved query", value: 2190, color: "#C2594A" },
     ],
   },
   year: {
@@ -183,22 +183,22 @@ export const reportAnalytics: Record<ReportDateRange, ReportAnalyticsPeriod> = {
       { label: "Nov", calls: 5210, successful: 4540, missed: 120, bookings: 1617 },
     ],
     aiOutcomes: [
-      { name: "Appointment booked", value: 18374, color: "#087E8B" },
-      { name: "General enquiry", value: 23916, color: "#14283F" },
+      { name: "Appointment booked", value: 18374, color: "#2A7B67" },
+      { name: "General enquiry", value: 23916, color: "#1C352D" },
       { name: "Call transferred", value: 10372, color: "#D3A54A" },
-      { name: "Unresolved query", value: 7246, color: "#C65B62" },
+      { name: "Unresolved query", value: 7246, color: "#C2594A" },
     ],
   },
 };
 
 export const genderDistribution: DistributionPoint[] = [
-  { name: "Female", value: 1318, color: "#087E8B" },
+  { name: "Female", value: 1318, color: "#2A7B67" },
   { name: "Male", value: 1106, color: "#5F8FB4" },
   { name: "Other", value: 26, color: "#D3A54A" },
 ];
 
 export const ageDistribution: DistributionPoint[] = [
-  { name: "Under 18", value: 244, color: "#087E8B" },
+  { name: "Under 18", value: 244, color: "#2A7B67" },
   { name: "18–29", value: 514, color: "#3F9C95" },
   { name: "30–44", value: 686, color: "#5F8FB4" },
   { name: "45–59", value: 588, color: "#D3A54A" },

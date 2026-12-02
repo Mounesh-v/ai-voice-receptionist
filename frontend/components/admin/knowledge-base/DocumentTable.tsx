@@ -76,7 +76,7 @@ export function DocumentTable({
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1050px] text-left text-xs">
-              <thead className="bg-surface-raised/60 text-muted">
+              <thead className="bg-[#EEF1EC] text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Document</th>
                   <th className="px-4 py-3 font-medium">Document ID</th>
@@ -107,10 +107,10 @@ export function DocumentTable({
               </thead>
               <tbody className="divide-y divide-border">
                 {documents.map((document) => (
-                  <tr className="text-text transition-colors hover:bg-surface-raised/40" key={document.id}>
+                  <tr className="text-text transition-colors hover:bg-[#EEF1EC]/50" key={document.id}>
                     <td className="min-w-52 px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded bg-rose-50 text-rose-700">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded bg-[#FBECE9] text-[#C2594A]">
                           <FileText aria-hidden="true" size={16} />
                         </span>
                         <span className="min-w-0">
@@ -204,7 +204,7 @@ export function DocumentTable({
         </>
       ) : (
         <div className="flex flex-col items-center px-6 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-surface-raised text-muted">
+          <span className="flex size-11 items-center justify-center rounded-full bg-[#EEF1EC] text-muted">
             <FileText aria-hidden="true" size={20} strokeWidth={1.5} />
           </span>
           <h3 className="mt-3 text-sm font-semibold text-primary">No documents found</h3>
@@ -261,9 +261,9 @@ function StatusSelect({
   onChange: (document: KnowledgeDocument, status: DocumentStatus) => void;
 }) {
   const statusStyles: Record<DocumentStatus, string> = {
-    Active: "text-emerald-700",
-    Processing: "text-amber-800",
-    Failed: "text-rose-700",
+    Active: "text-[#2A7B67]",
+    Processing: "text-[#D97736]",
+    Failed: "text-[#C2594A]",
     Draft: "text-muted",
   };
 

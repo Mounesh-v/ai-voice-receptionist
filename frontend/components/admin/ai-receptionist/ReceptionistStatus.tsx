@@ -62,20 +62,20 @@ export function ReceptionistStatus({
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
             status.online
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-amber-200 bg-amber-50 text-amber-800"
+              ? "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
+              : "border-[#D97736]/20 bg-[#FDF1E8] text-[#D97736]"
           }`}
         >
           <span
             aria-hidden="true"
             className={`size-1.5 rounded-full ${
-              status.online ? "bg-emerald-600" : "bg-amber-600"
+              status.online ? "bg-[#2A7B67]" : "bg-[#D97736]"
             }`}
           />
           {status.online ? "Online" : "Offline"}
         </span>
       </div>
-      <div className="mt-4 rounded-md border border-sky-100 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-900">
+      <div className="mt-4 rounded-md border border-[#2A7B67]/20 bg-[#E6F2EE] px-3 py-2.5 text-xs leading-5 text-[#162420]">
         {status.voiceConfigured
           ? "Live WebSocket voice & chat receptionist is configured and recording conversations."
           : "AI receptionist service status synced from backend configuration."}

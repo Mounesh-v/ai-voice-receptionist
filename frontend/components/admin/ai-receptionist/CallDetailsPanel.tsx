@@ -51,7 +51,7 @@ export function CallDetailsPanel({
           </button>
         </div>
 
-        <section aria-label="Call information" className="grid gap-3 rounded-md border border-border bg-surface-raised/60 p-4 sm:grid-cols-2">
+        <section aria-label="Call information" className="grid gap-3 rounded-md border border-border bg-[#EEF1EC]/60 p-4 sm:grid-cols-2">
           <Detail icon={UserRound} label="Patient" value={`${call.patientName} · ${call.patientId}`} />
           <Detail icon={Phone} label="Phone number" value={call.phone} />
           <Detail icon={CalendarDays} label="Call date" value={formatDate(call.date)} />
@@ -64,7 +64,7 @@ export function CallDetailsPanel({
         </section>
 
         {call.appointment && (
-          <section aria-label="Associated appointment" className="mt-4 rounded-md border border-teal-100 bg-teal-50/70 p-4">
+          <section aria-label="Associated appointment" className="mt-4 rounded-md border border-[#2A7B67]/20 bg-[#E6F2EE] p-4">
             <h3 className="text-xs font-semibold text-primary">Associated appointment</h3>
             <p className="mt-1 text-xs leading-5 text-text">
               {call.appointment.id} · {call.appointment.doctor} · {call.appointment.department} ·{" "}
@@ -92,13 +92,13 @@ export function CallDetailsPanel({
                     <article
                       className={`max-w-[92%] rounded-lg border px-3.5 py-3 sm:max-w-[82%] ${
                         isAI
-                          ? "border-border bg-surface-raised/60"
+                          ? "border-border bg-[#EEF1EC]/60"
                           : "border-accent/20 bg-accent/5"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-5">
                         <p className="text-[11px] font-semibold text-primary">{message.speaker}</p>
-                        <time className="text-[10px] text-muted">{message.time}</time>
+                        <time className="font-mono text-[10px] text-muted">{message.time}</time>
                       </div>
                       <p className="mt-1.5 text-xs leading-5 text-text">{message.text}</p>
                     </article>
@@ -107,7 +107,7 @@ export function CallDetailsPanel({
               })}
             </ol>
           ) : (
-            <p className="rounded-md border border-border bg-surface-raised/60 px-4 py-3 text-xs leading-5 text-muted">
+            <p className="rounded-md border border-border bg-[#EEF1EC]/60 px-4 py-3 text-xs leading-5 text-muted">
               No conversation transcript is available for this {call.status.toLowerCase()} call.
             </p>
           )}

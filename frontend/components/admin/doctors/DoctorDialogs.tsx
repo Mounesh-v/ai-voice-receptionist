@@ -346,10 +346,10 @@ export function AvailabilityBadge({
 }) {
   const color =
     value === "Available"
-      ? "bg-emerald-50 text-emerald-700"
+      ? "bg-[#E6F2EE] text-[#2A7B67]"
       : value === "On Leave"
-        ? "bg-amber-50 text-amber-700"
-        : "bg-surface-raised text-muted";
+        ? "bg-[#FDF1E8] text-[#D97736]"
+        : "bg-[#EEF1EC] text-[#5D6E68]";
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${color} ${className}`}

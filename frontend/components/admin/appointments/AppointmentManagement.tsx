@@ -315,7 +315,7 @@ export function AppointmentManagement() {
       {announcement && (
         <p
           aria-live="polite"
-          className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800"
+          className="rounded-md border border-[#2A7B67]/20 bg-[#E6F2EE] px-4 py-3 text-sm font-medium text-[#2A7B67]"
           role="status"
         >
           {announcement}
@@ -324,7 +324,7 @@ export function AppointmentManagement() {
 
       {loadError && (
         <p
-          className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="rounded-md border border-[#C2594A]/20 bg-[#FBECE9] px-4 py-3 text-sm text-[#C2594A]"
           role="alert"
         >
           {loadError}

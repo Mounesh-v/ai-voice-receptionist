@@ -35,28 +35,28 @@ export function KnowledgeBaseStats({
       value: counts.total.toLocaleString(),
       note: "Stored in knowledge base",
       icon: Files,
-      tone: "bg-sky-50 text-sky-700",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
     {
       label: "Active Documents",
       value: counts.active.toLocaleString(),
       note: "Available to AI receptionist",
       icon: CircleCheck,
-      tone: "bg-emerald-50 text-emerald-700",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
     {
       label: "Processing",
       value: counts.processing.toLocaleString(),
       note: "Currently indexing",
       icon: LoaderCircle,
-      tone: "bg-amber-50 text-amber-800",
+      tone: "bg-[#FDF1E8] text-[#D97736]",
     },
     {
       label: "Failed",
       value: counts.failed.toLocaleString(),
       note: "Indexing issues",
       icon: CircleX,
-      tone: "bg-rose-50 text-rose-700",
+      tone: "bg-[#FBECE9] text-[#C2594A]",
     },
   ];
 

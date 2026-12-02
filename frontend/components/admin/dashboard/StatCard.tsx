@@ -27,10 +27,10 @@ export function StatCard({
           </p>
         </div>
         <span
-          className={`flex size-10 shrink-0 items-center justify-center rounded-md ${
+          className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${
             tone === "positive"
-              ? "bg-accent/10 text-accent"
-              : "bg-amber-50 text-amber-700"
+              ? "bg-[#E6F2EE] text-[#2A7B67]"
+              : "bg-[#FDF1E8] text-[#D97736]"
           }`}
         >
           <Icon aria-hidden="true" size={20} strokeWidth={1.5} />
@@ -39,7 +39,7 @@ export function StatCard({
       <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
         <span
           className={`font-semibold ${
-            tone === "positive" ? "text-emerald-700" : "text-amber-700"
+            tone === "positive" ? "text-[#2A7B67]" : "text-[#D97736]"
           }`}
         >
           {comparison}

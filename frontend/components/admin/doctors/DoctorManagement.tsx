@@ -149,28 +149,28 @@ export function DoctorManagement() {
       value: String(doctors.length),
       note: "Across all departments",
       icon: UsersRound,
-      tone: "text-secondary bg-teal-50",
+      tone: "text-[#2A7B67] bg-[#E6F2EE]",
     },
     {
       label: "Available Today",
       value: String(availableCount),
       note: "Ready for appointments",
       icon: BadgeCheck,
-      tone: "text-emerald-700 bg-emerald-50",
+      tone: "text-[#2A7B67] bg-[#E6F2EE]",
     },
     {
       label: "Unavailable",
       value: String(unavailableCount),
       note: "Not available today",
       icon: CircleX,
-      tone: "text-rose-700 bg-rose-50",
+      tone: "text-[#C2594A] bg-[#FBECE9]",
     },
     {
       label: "On Leave",
       value: String(onLeaveCount),
       note: "Currently away",
       icon: CalendarOff,
-      tone: "text-amber-700 bg-amber-50",
+      tone: "text-[#D97736] bg-[#FDF1E8]",
     },
   ];
 
@@ -382,7 +382,7 @@ export function DoctorManagement() {
           </p>
         </div>
         <button
-          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90 sm:self-auto"
+          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] sm:self-auto"
           onClick={openAddForm}
           type="button"
         >
@@ -394,7 +394,7 @@ export function DoctorManagement() {
       {announcement && (
         <p
           aria-live="polite"
-          className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800"
+          className="rounded-md border border-[#2A7B67]/20 bg-[#E6F2EE] px-4 py-3 text-sm font-medium text-[#2A7B67]"
           role="status"
         >
           {announcement}
@@ -402,7 +402,7 @@ export function DoctorManagement() {
       )}
       {loadError && (
         <p
-          className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="rounded-md border border-[#C2594A]/20 bg-[#FBECE9] px-4 py-3 text-sm text-[#C2594A]"
           role="alert"
         >
           {loadError}

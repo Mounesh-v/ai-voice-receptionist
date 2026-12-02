@@ -81,8 +81,8 @@ export function PatientAnalytics({
                   dataKey="existingPatients"
                   name="Existing patients"
                   stackId="patients"
-                  stroke="#14283F"
-                  fill="#14283F"
+                  stroke="#1C352D"
+                  fill="#1C352D"
                   fillOpacity={0.12}
                   strokeWidth={2}
                 />
@@ -90,8 +90,8 @@ export function PatientAnalytics({
                   dataKey="newPatients"
                   name="New patients"
                   stackId="patients"
-                  stroke="#087E8B"
-                  fill="#087E8B"
+                  stroke="#2A7B67"
+                  fill="#2A7B67"
                   fillOpacity={0.48}
                   strokeWidth={2}
                 />
@@ -99,7 +99,7 @@ export function PatientAnalytics({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="flex h-[230px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
+          <div className="flex h-[230px] items-center justify-center rounded-md bg-[#EEF1EC]/60 text-sm text-muted">
             No patient trends are available for this range.
           </div>
         )}

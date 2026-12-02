@@ -108,10 +108,10 @@ export function PatientManagement() {
   }).length;
 
   const patientStats = [
-    { label: "Total Patients", value: String(total), note: "Registered patients", icon: UsersRound, tone: "text-secondary bg-teal-50" },
-    { label: "Active Patients", value: String(activeCount), note: "Currently receiving care", icon: Activity, tone: "text-emerald-700 bg-emerald-50" },
-    { label: "New Patients This Month", value: String(newThisMonth), note: "New registrations", icon: UserPlus, tone: "text-sky-700 bg-sky-50" },
-    { label: "Inactive Patients", value: String(inactiveCount), note: "Not currently active", icon: UserX, tone: "text-amber-700 bg-amber-50" },
+    { label: "Total Patients", value: String(total), note: "Registered patients", icon: UsersRound, tone: "text-[#2A7B67] bg-[#E6F2EE]" },
+    { label: "Active Patients", value: String(activeCount), note: "Currently receiving care", icon: Activity, tone: "text-[#2A7B67] bg-[#E6F2EE]" },
+    { label: "New Patients This Month", value: String(newThisMonth), note: "New registrations", icon: UserPlus, tone: "text-[#2A7B67] bg-[#E6F2EE]" },
+    { label: "Inactive Patients", value: String(inactiveCount), note: "Not currently active", icon: UserX, tone: "text-[#D97736] bg-[#FDF1E8]" },
   ];
 
   const filteredPatients = useMemo(() => {
@@ -418,7 +418,7 @@ export function PatientManagement() {
         <p
           aria-atomic="true"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-40 max-w-[calc(100vw-2.5rem)] rounded-md border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-800 shadow-lg"
+          className="fixed bottom-5 right-5 z-40 max-w-[calc(100vw-2.5rem)] rounded-md border border-[#2A7B67]/20 bg-white px-4 py-3 text-sm font-medium text-[#2A7B67] shadow-lg"
           role="status"
         >
           {announcement}

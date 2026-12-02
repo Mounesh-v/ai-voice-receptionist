@@ -25,10 +25,10 @@ type AppointmentTableProps = {
 };
 
 const statusClassNames: Record<AppointmentStatus, string> = {
-  Confirmed: "bg-sky-50 text-sky-700",
-  Pending: "bg-amber-50 text-amber-700",
-  Completed: "bg-emerald-50 text-emerald-700",
-  Cancelled: "bg-rose-50 text-rose-700",
+  Confirmed: "bg-[#E6F2EE] text-[#2A7B67]",
+  Pending: "bg-[#FDF1E8] text-[#D97736]",
+  Completed: "bg-[#E6F2EE] text-[#2A7B67]",
+  Cancelled: "bg-[#FBECE9] text-[#C2594A]",
 };
 
 function formatDate(date: string) {
@@ -85,7 +85,7 @@ export function AppointmentTable({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1160px] border-collapse text-left text-sm">
           <thead>
-            <tr className="bg-surface-raised/60 text-xs font-medium text-muted">
+            <tr className="bg-[#EEF1EC] text-xs font-medium text-muted">
               <th className="px-4 py-3">Appointment ID</th>
               <th className="px-4 py-3">Patient name</th>
               <th className="px-4 py-3">Doctor name</th>

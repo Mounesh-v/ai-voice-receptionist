@@ -184,14 +184,14 @@ export function AIReceptionistManagement() {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                 serviceStatus.online
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-amber-200 bg-amber-50 text-amber-800"
+                  ? "border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
+                  : "border-[#D97736]/20 bg-[#FDF1E8] text-[#D97736]"
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`size-1.5 rounded-full ${
-                  serviceStatus.online ? "bg-emerald-600" : "bg-amber-600"
+                  serviceStatus.online ? "bg-[#2A7B67]" : "bg-[#D97736]"
                 }`}
               />
               {serviceStatus.online ? "Online · Live" : "Offline"}

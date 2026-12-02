@@ -118,7 +118,7 @@ export default function HospitalInfoView({ onNavigateToBook }) {
         {/* Emergency Card */}
         <div className="flex flex-col justify-between rounded-xl bg-surface-sidebar p-6 text-white lg:col-span-5">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-teal-200">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#7ED4BE]">
               <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
               24/7 Emergency Care
             </span>
@@ -126,13 +126,13 @@ export default function HospitalInfoView({ onNavigateToBook }) {
             <h4 className="mt-4 text-lg font-medium">
               Immediate medical assistance
             </h4>
-            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+            <p className="mt-2 text-xs leading-relaxed text-[#C7D6D0]">
               Our emergency and trauma unit operates 24 hours a day with cardiologists, trauma surgeons, and ambulances on standby.
             </p>
           </div>
 
           <div className="mt-8 rounded-lg border border-white/10 bg-white/5 p-4">
-            <p className="text-xs text-slate-400">Emergency helpline</p>
+            <p className="text-xs text-[#9AB3AA]">Emergency helpline</p>
             <p className="mt-1 font-mono text-lg font-medium tabular-nums text-white">
               1-800-CARE-911
             </p>

@@ -103,7 +103,7 @@ export function PatientProfileDialog({
           <p className="font-mono text-xs font-medium text-accent">{detailPatient.id}</p>
           <h3 className="mt-1 text-xl font-semibold text-primary">{detailPatient.name}</h3>
           <p className="mt-1 text-sm text-muted">{detailPatient.gender} · {getAge(detailPatient.dateOfBirth)} years old · {detailPatient.bloodGroup}</p>
-          <span className={`mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${detailPatient.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-surface-raised text-muted"}`}>
+          <span className={`mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${detailPatient.status === "Active" ? "bg-[#E6F2EE] text-[#2A7B67]" : "bg-[#EEF1EC] text-[#5D6E68]"}`}>
             {detailPatient.status}
           </span>
         </div>

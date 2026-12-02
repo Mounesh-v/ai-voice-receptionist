@@ -61,42 +61,42 @@ export function AIReceptionistAnalytics({
       value: summary.callsHandled.toLocaleString(),
       icon: PhoneCall,
       color: "text-primary",
-      background: "bg-surface-raised",
+      background: "bg-[#EEF1EC]",
     },
     {
       label: "Successful calls",
       value: summary.successfulCalls.toLocaleString(),
       icon: CheckCircle2,
-      color: "text-emerald-700",
-      background: "bg-emerald-50",
+      color: "text-[#2A7B67]",
+      background: "bg-[#E6F2EE]",
     },
     {
       label: "Missed calls",
       value: summary.missedCalls.toLocaleString(),
       icon: PhoneMissed,
-      color: "text-rose-700",
-      background: "bg-rose-50",
+      color: "text-[#C2594A]",
+      background: "bg-[#FBECE9]",
     },
     {
       label: "Appointments booked",
       value: summary.appointmentsBooked.toLocaleString(),
       icon: CalendarCheck2,
-      color: "text-secondary",
-      background: "bg-teal-50",
+      color: "text-[#2A7B67]",
+      background: "bg-[#E6F2EE]",
     },
     {
       label: "Call conversion",
       value: `${summary.conversionPercent.toFixed(1)}%`,
       icon: Percent,
-      color: "text-indigo-700",
-      background: "bg-indigo-50",
+      color: "text-[#2A7B67]",
+      background: "bg-[#E6F2EE]",
     },
     {
       label: "Average duration",
       value: formatDuration(summary.avgDurationSeconds),
       icon: Clock3,
-      color: "text-amber-700",
-      background: "bg-amber-50",
+      color: "text-[#D97736]",
+      background: "bg-[#FDF1E8]",
     },
   ];
   const data = { aiCalls, aiOutcomes };
@@ -168,15 +168,15 @@ export function AIReceptionistAnalytics({
                     }}
                   />
                   <Legend iconType="circle" wrapperStyle={{ fontSize: 10, paddingTop: 8 }} />
-                  <Line dataKey="calls" name="Calls" stroke="#14283F" strokeWidth={2.5} dot={false} />
-                  <Line dataKey="successful" name="Successful" stroke="#087E8B" strokeWidth={2} dot={false} />
-                  <Line dataKey="missed" name="Missed" stroke="#C65B62" strokeWidth={2} dot={false} />
+                  <Line dataKey="calls" name="Calls" stroke="#1C352D" strokeWidth={2.5} dot={false} />
+                  <Line dataKey="successful" name="Successful" stroke="#2A7B67" strokeWidth={2} dot={false} />
+                  <Line dataKey="missed" name="Missed" stroke="#D97736" strokeWidth={2} dot={false} />
                   <Line dataKey="bookings" name="Bookings" stroke="#D3A54A" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="flex h-[270px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
+            <div className="flex h-[270px] items-center justify-center rounded-md bg-[#EEF1EC]/60 text-sm text-muted">
               No call trends are available for this range.
             </div>
           )}
@@ -237,7 +237,7 @@ export function AIReceptionistAnalytics({
               </ul>
             </div>
           ) : (
-            <div className="flex h-[270px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
+            <div className="flex h-[270px] items-center justify-center rounded-md bg-[#EEF1EC]/60 text-sm text-muted">
               No outcome data is available for this range.
             </div>
           )}

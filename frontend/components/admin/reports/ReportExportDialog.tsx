@@ -231,26 +231,26 @@ export function ReportExportDialog({
         </div>
 
         {format === "csv" ? (
-          <div className="mt-4 rounded-md border border-border bg-surface-raised/60 p-3">
+          <div className="mt-4 rounded-md border border-border bg-[#EEF1EC]/60 p-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs font-semibold text-primary">CSV preview</p>
               <p className="text-[11px] text-muted">
                 {dataset.rows.length} data rows
               </p>
             </div>
-            <pre className="mt-2 max-h-24 overflow-auto whitespace-pre text-[10px] leading-5 text-muted">
+            <pre className="mt-2 max-h-24 overflow-auto whitespace-pre font-mono text-[10px] leading-5 text-muted">
               {preview}
             </pre>
           </div>
         ) : (
           <div
-            className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-3"
+            className="mt-4 rounded-md border border-[#D97736]/20 bg-[#FDF1E8] px-3.5 py-3"
             role="status"
           >
-            <p className="text-xs font-semibold text-amber-900">
+            <p className="text-xs font-semibold text-[#162420]">
               PDF export is a placeholder
             </p>
-            <p className="mt-1 text-xs leading-5 text-amber-800">
+            <p className="mt-1 text-xs leading-5 text-[#D97736]">
               PDF generation is not configured in this frontend-only project. Select CSV to download a report.
             </p>
           </div>
@@ -261,8 +261,8 @@ export function ReportExportDialog({
             aria-live={errorMessage ? "assertive" : "polite"}
             className={`mt-4 rounded-md px-3 py-2.5 text-xs ${
               errorMessage
-                ? "border border-rose-200 bg-rose-50 text-rose-800"
-                : "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                ? "border border-[#C2594A]/20 bg-[#FBECE9] text-[#C2594A]"
+                : "border border-[#2A7B67]/20 bg-[#E6F2EE] text-[#2A7B67]"
             }`}
             role={errorMessage ? "alert" : "status"}
           >

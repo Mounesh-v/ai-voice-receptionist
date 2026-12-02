@@ -128,16 +128,16 @@ export default function Home() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-text transition-colors hover:bg-surface-raised lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E7E1] text-[#5D6E68] transition-colors hover:bg-[#EEF1EC] hover:text-[#162420] lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               <Menu className="h-[18px] w-[18px]" strokeWidth={1.5} aria-hidden="true" />
             </button>
 
             <div>
-              <h1 className="text-base font-medium text-foreground">
+              <h1 className="font-heading text-base font-semibold text-[#162420]">
                 {tabTitles[activeTab] || "Patient Portal"}
               </h1>
-              <p className="hidden text-xs text-muted sm:block">
+              <p className="hidden text-xs text-[#5D6E68] sm:block">
                 City Care Hospital
               </p>
             </div>
@@ -148,7 +148,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveTab("profile")}
-              className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-2.5 py-1.5 transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex items-center gap-2.5 rounded-lg border border-[#E2E7E1] bg-[#F7F8F5] px-2.5 py-1.5 transition-colors hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-medium text-white">
                 {user?.name ? user.name[0].toUpperCase() : "P"}

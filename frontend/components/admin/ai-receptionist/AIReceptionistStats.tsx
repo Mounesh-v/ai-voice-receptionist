@@ -34,7 +34,7 @@ export function AIReceptionistStats({
       value: summary.totalCalls.toLocaleString(),
       comparison: "Recorded voice & chat sessions",
       icon: PhoneCall,
-      tone: "bg-sky-50 text-sky-700",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
     {
       label: "Successful Calls",
@@ -43,28 +43,28 @@ export function AIReceptionistStats({
         ? `${Math.round((summary.successfulCalls / summary.totalCalls) * 100)}% completion rate`
         : "No sessions yet",
       icon: CircleCheck,
-      tone: "bg-emerald-50 text-emerald-700",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
     {
       label: "Missed Calls",
       value: summary.missedCalls.toLocaleString(),
       comparison: "Unanswered or failed turns",
       icon: PhoneMissed,
-      tone: "bg-amber-50 text-amber-700",
+      tone: "bg-[#FDF1E8] text-[#D97736]",
     },
     {
       label: "Appointments Booked",
       value: summary.appointmentsBooked.toLocaleString(),
       comparison: `${summary.conversionPercent.toFixed(1)}% conversion rate`,
       icon: CalendarCheck2,
-      tone: "bg-teal-50 text-secondary",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
     {
       label: "Average Call Duration",
       value: formatAvgDuration(summary.avgDurationSeconds),
       comparison: "Per recorded session",
       icon: Clock3,
-      tone: "bg-indigo-50 text-indigo-700",
+      tone: "bg-[#E6F2EE] text-[#2A7B67]",
     },
   ];
   return (

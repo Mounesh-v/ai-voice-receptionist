@@ -67,7 +67,7 @@ export function Sidebar({
       return (
         <button
           key={item.key}
-          className={`flex min-h-11 w-full items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors border-transparent text-slate-300 hover:bg-white/8 hover:text-white ${
+          className={`flex min-h-11 w-full items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors border-transparent text-[#C7D6D0] hover:bg-white/8 hover:text-white ${
             showLabels ? "" : "justify-center px-0"
           }`}
           onClick={() => {
@@ -87,10 +87,10 @@ export function Sidebar({
       <Link
         key={item.key}
         aria-current={active ? "page" : undefined}
-        className={`flex min-h-11 items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors ${
+        className={`flex min-h-11 items-center gap-3 rounded-lg border-l-2 px-3 text-sm transition-colors ${
           active
-            ? "border-accent bg-white/10 font-medium text-white"
-            : "border-transparent text-white/75 hover:bg-white/8 hover:text-white"
+            ? "border-[#2A7B67] bg-[#27483E] font-medium text-white"
+            : "border-transparent text-[#C7D6D0] hover:bg-[#27483E]/60 hover:text-white"
         } ${showLabels ? "" : "justify-center px-0"}`}
         href={item.href}
         onClick={onNavigate}
@@ -119,10 +119,10 @@ export function Sidebar({
         </span>
         {showLabels && (
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-white">
-              MediVoice
+            <span className="block truncate font-heading text-sm font-semibold text-white">
+              AI Hospital
             </span>
-            <span className="mt-0.5 block text-xs text-white/60">
+            <span className="mt-0.5 block text-xs text-[#A8BEB5]">
               Practice Management
             </span>
           </span>

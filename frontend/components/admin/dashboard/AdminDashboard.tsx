@@ -238,9 +238,9 @@ export function AdminDashboard() {
     ).length;
     const cancelled = appointments.filter((a) => a.status === "Cancelled").length;
     return [
-      { name: "Completed" as const, value: completed, color: "#087E8B" },
-      { name: "Pending" as const, value: pending, color: "#E6A23C" },
-      { name: "Cancelled" as const, value: cancelled, color: "#C65B62" },
+      { name: "Completed" as const, value: completed, color: "#2A7B67" },
+      { name: "Pending" as const, value: pending, color: "#D97736" },
+      { name: "Cancelled" as const, value: cancelled, color: "#C2594A" },
     ];
   }, [appointments]);
 

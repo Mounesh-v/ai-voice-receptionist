@@ -52,7 +52,7 @@ export function CallHistoryTable({
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1120px] text-left text-xs">
-              <thead className="bg-surface-raised/60 text-muted">
+              <thead className="bg-[#EEF1EC] text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Call ID</th>
                   <th className="px-4 py-3 font-medium">
@@ -92,8 +92,8 @@ export function CallHistoryTable({
               </thead>
               <tbody className="divide-y divide-border">
                 {calls.map((call) => (
-                  <tr className="text-text transition-colors hover:bg-surface-raised/40" key={call.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-secondary">{call.id}</td>
+                  <tr className="text-text transition-colors hover:bg-[#EEF1EC]/50" key={call.id}>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium text-accent">{call.id}</td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <p className="font-medium text-primary">{call.patientName}</p>
                       <p className="mt-0.5 text-[11px] text-muted">{call.patientId}</p>
@@ -169,7 +169,7 @@ export function CallHistoryTable({
         </>
       ) : (
         <div className="flex flex-col items-center px-6 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-surface-raised text-muted">
+          <span className="flex size-11 items-center justify-center rounded-full bg-[#EEF1EC] text-muted">
             <Eye aria-hidden="true" size={20} strokeWidth={1.5} />
           </span>
           <h3 className="mt-3 text-sm font-semibold text-primary">No calls found</h3>
@@ -240,10 +240,10 @@ function ViewButton({
 
 function StatusBadge({ status }: { status: CallRecord["status"] }) {
   const styles: Record<CallRecord["status"], string> = {
-    Completed: "bg-emerald-50 text-emerald-700",
-    Missed: "bg-rose-50 text-rose-700",
-    Transferred: "bg-amber-50 text-amber-800",
-    Failed: "bg-surface-raised text-muted",
+    Completed: "bg-[#E6F2EE] text-[#2A7B67]",
+    Missed: "bg-[#FBECE9] text-[#C2594A]",
+    Transferred: "bg-[#FDF1E8] text-[#D97736]",
+    Failed: "bg-[#EEF1EC] text-[#5D6E68]",
   };
 
   return (

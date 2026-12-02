@@ -36,15 +36,15 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **Multilingual voice** | 11 languages: English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, Odia |
 | **Barge-in interruption** | Caller can interrupt the AI mid-sentence (Sarvam VAD speech signals) and playback stops immediately |
 | **RAG-powered answers** | Responses grounded in indexed business/hospital PDF documents (Qdrant + Gemini embeddings) |
-| **Voice appointment agent** | LLM tool-calling agent handles book / cancel / reschedule conversations with a stage-based state machine |
+| **Voice appointment agent** | Deterministic suggestion-based booking flow (doctor, date, time chips + voice) & LLM tool-calling CRUD agent |
 | **Appointment management** | REST endpoints for slot availability, booking, cancellation, rescheduling with slot-conflict prevention |
 | **Customer profiles** | Persistent patient profile storage (phone, address, DOB, emergency contact) |
 | **Conversation history** | Every voice turn persisted to MongoDB (`conversations` + `conversation_messages`) |
 | **Conversational memory** | LangGraph turn orchestrator with rolling per-user summaries, long-term facts, and semantic recall that survives across sessions |
 | **Authentication & RBAC** | Session-based auth with `user` and `admin` roles (HttpOnly cookie, Redis-backed) |
-| **Patient portal** | Dashboard, live AI receptionist, booking, appointment history, profile, hospital info |
-| **Admin dashboard** | Admins manage appointments, doctors, patients, knowledge base, reports, and settings |
-| **Document indexing** | Upload PDFs that are chunked, embedded, and stored in a vector database for RAG |
+| **Patient portal** | Eucalyptus & Warm Ivory UI: dashboard, live AI receptionist, booking, appointment history, profile, PDF-synced hospital info |
+| **Admin dashboard** | Admins manage appointments, doctors, patients, knowledge base, reports, AI receptionist analytics, and settings |
+| **Document indexing** | Upload PDFs that are chunked, embedded, stored in Qdrant, and synced to user-facing Hospital Information |
 
 ### Application Responsibilities
 
@@ -73,20 +73,21 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **Checkpointing** | LangGraph MongoDB | `langgraph-checkpoint-mongodb>=0.5.0` — durable per-conversation state |
 | **Tokenization** | tiktoken | `>=0.14.0` — context budgeting (`o200k_base`) |
 | **Speech-to-Text** | Sarvam AI | `sarvamai` SDK — streaming STT, model `saaras:v4`, 16 kHz, VAD signals for barge-in |
-| **Text-to-Speech** | Sarvam AI | `sarvamai` SDK — model `bulbul:v3`, speaker `shubh`, linear PCM @ 24 kHz |
+| **Text-to-Speech** | Sarvam AI | `sarvamai>=0.1.49` — model `bulbul:v3`, speaker `ishita` (default), linear PCM @ 24 kHz |
 | **Embeddings** | Google Gemini | `google-genai`, model: `gemini-embedding-2`, 768 dimensions |
-| **Vector Database** | Qdrant | Cloud or self-hosted, cosine similarity |
+| **Vector Database** | Qdrant | `qdrant-client>=1.12.0` — Cloud or self-hosted, cosine similarity (`business_documents` & `conversation_memories`) |
 | **Primary Database** | MongoDB | `pymongo[srv]>=4.8.0` |
-| **Cache / Sessions** | Redis | `redis>=5.0.0` async client; falls back to `fakeredis` in dev |
+| **Cache / Sessions** | Redis | `redis>=5.0.0` async client; falls back to `fakeredis>=2.25.0` in dev |
 | **Password Hashing** | bcrypt | `>=4.2.0`, 12 rounds |
 | **Data Validation** | Pydantic v2 | `>=2.8.0` |
 | **PDF Processing** | PyMuPDF | `pymupdf>=1.28.2` |
 | **Text Splitting** | LangChain Text Splitters | `langchain-text-splitters>=1.1.3` |
+| **Fuzzy Matching** | RapidFuzz | `>=3.0.0` — deterministic doctor/option matching & STT normalization |
 | **HTTP Client** | HTTPX | `>=0.27.0` |
 | **WebSockets** | websockets | `>=13.0` |
 | **Config** | python-dotenv | `>=1.0.0` |
 
-> **Note:** `requirements.txt` still carries legacy entries (`deepgram-sdk`, `faster-whisper`, `chromadb`) from the previous voice stack. The live pipeline uses `sarvamai` (pinned in `requirements.txt`).
+> **Note:** `requirements.txt` still carries legacy entries (`deepgram-sdk`, `faster-whisper`, `chromadb`) from the previous voice stack. The live pipeline uses `sarvamai>=0.1.49`.
 
 ### Frontend
 
@@ -95,9 +96,13 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 | **Framework** | Next.js | `16.3.5` (App Router) |
 | **Language** | JavaScript (portal) + TypeScript (admin, `lib/`, `types/`) | React 19 |
 | **UI Library** | React | `19.2.8` |
-| **Styling** | Tailwind CSS | `^4` |
+| **Styling & Theme** | Tailwind CSS | `^4` — "Eucalyptus & Warm Ivory" (`#F7F8F5`, `#1C352D`, `#2A7B67`, `#D97736`) |
+| **Typography** | `next/font/google` | `Bricolage Grotesque` (headings), `Plus Jakarta Sans` (body), `JetBrains Mono` (IDs/timers) |
+| **Animations** | GSAP + `@gsap/react` | `gsap@^3.15.1`, `@gsap/react@^2.1.2` (`useGSAP`, `AnimatedCounter`, checkmark draw-in, `prefers-reduced-motion`) |
+| **Notifications** | Sonner | `sonner@^2.0.8` — unified Eucalyptus & Warm Ivory toast system |
 | **Icons** | lucide-react | `^1.79.0` |
-| **Charts** | Recharts | `^3.10.1` (admin dashboard) |
+| **Charts** | Recharts | `^3.10.1` (admin dashboard & reports) |
+| **Client VAD** | `@ricky0123/vad-web` + `onnxruntime-web` | `^0.0.31` / `^1.31.1` — Silero VAD gating before STT |
 | **Audio capture** | Web Audio API + AudioWorklet | `public/pcm-worklet.js` downsamples mic to 16 kHz PCM16 |
 | **Audio playback** | Web Audio API | Buffer scheduler for 24 kHz TTS chunks |
 | **Transport** | WebSocket (native) | Binary PCM frames + JSON events |
@@ -188,22 +193,22 @@ flowchart TD
     DOCS --> VS
 ```
 
-### Conversational Memory (LangGraph)
+### Conversational Memory & Turn Routing (LangGraph)
 
-Every voice turn runs through a LangGraph `StateGraph` keyed by `thread_id = conversation_id`, with a `MongoDBSaver` checkpointer persisting graph state:
+Every voice turn runs through a LangGraph `StateGraph` keyed by `thread_id = conversation_id`, with a `MongoDBSaver` checkpointer (and `MemorySaver` fallback in `services/checkpoint_saver.py`) persisting graph state:
 
 ```mermaid
 flowchart TD
-    VP["api/voice.py\nhandle_turn()"] --> LG["services/orchestrator.py\nrun_turn() · LangGraph StateGraph\nthread_id = conversation_id"]
+    VP["api/voice.py\nhandle_turn()"] --> LG["services/orchestrator.py\nrun_turn_stream() · LangGraph StateGraph\nthread_id = conversation_id"]
 
     subgraph Graph["LangGraph turn pipeline"]
-        LM["load_memory\nsummary + facts + recent history"] --> DR["decide_route\nkeywords → appointment | rag | general"]
-        DR -->|appointment| AP["appointment_node\nstage-based tool agent"]
+        LM["load_memory\nsummary + facts + recent history"] --> DR["decide_route\nintent_router → appointment | crud | conversational | rag"]
+        DR -->|appointment| AP["appointment_node\nsuggestion-based booking + agent"]
+        DR -->|crud| CRUD["crud_node\n8 Pydantic-validated MongoDB tools"]
+        DR -->|conversational| CONV["conversational_node\nsocial / greeting fast-path"]
         DR -->|rag| RET["retrieve_rag\nQdrant business_documents"]
-        DR -->|general| BC["build_context_node"]
-        RET --> BC["build_context_node\ntoken-budgeted prompt"]
+        RET --> BC["build_context\ntoken-budgeted prompt"]
         BC --> GEN["generate_node\nGroq openai/gpt-oss-120b"]
-        AP --> GEN
     end
 
     LM --> MONGO[("MongoDB\nuser_conversation_summaries\nuser_memory_facts")]
@@ -219,7 +224,10 @@ flowchart TD
 
 | Component | File | Role |
 |---|---|---|
-| Orchestrator | `services/orchestrator.py` | LangGraph nodes (`load_memory` → `decide_route` → route nodes → `generate_node`), `MongoDBSaver` checkpointer, appointment ladder |
+| Orchestrator | `services/orchestrator.py` | LangGraph nodes (`load_memory` → `decide_route` → route nodes → `generate_node`), checkpointer, voice prompt trimming |
+| Intent router | `services/intent_router.py` | Deterministic keyword/regex routing (`appointment`, `crud`, `conversational`, `rag`) |
+| Booking suggestions | `services/booking_suggestions.py` | Deterministic doctor/date/slot option builder, matcher, and mid-booking info resume |
+| CRUD tools | `services/crud_tools.py` | 8 predefined Pydantic-validated `StructuredTool`s bound to caller session |
 | Token budgeting | `services/memory/tokens.py` | tiktoken `o200k_base` counting with chars/4 fallback |
 | Stores | `services/memory/stores.py` | Rolling summary + long-term facts CRUD (deduped, capped at `MEMORY_MAX_FACTS`) |
 | Context builder | `services/memory/context_builder.py` | Trims history/summary/facts/retrieved docs to `MEMORY_CONTEXT_TOKEN_BUDGET` (RAG reserve 40%, memory block 55%) |
@@ -245,45 +253,54 @@ ai-voice-receptionist/
 ├── README.MD
 │
 ├── backend/                         # FastAPI Python application
-│   ├── main.py                      # App factory, CORS, router registration
+│   ├── main.py                      # App factory, lifespan warmup, CORS, router registration
 │   ├── config.py                    # Environment variable loading (single source of truth)
+│   ├── limits_config.py             # Bounded history, cache, and concurrency limits
 │   ├── requirements.txt             # Python dependencies (includes legacy Deepgram entries)
 │   ├── .env                         # Local secrets (git-ignored)
-│   ├── .env.example                 # Template for required variables
 │   ├── AUTHENTICATION.md            # Auth module documentation
 │   ├── APPOINTMENT_CUSTOMER_MODULE.md # Appointments + customers module documentation
 │   │
 │   ├── api/                         # Route layer — thin HTTP/WS handlers
-│   │   ├── voice.py                 # ★ Core WebSocket voice pipeline (Sarvam STT/TTS, barge-in,
-│   │   │                            #   appointment agent, conversation persistence)
+│   │   ├── voice.py                 # ★ Core WebSocket voice pipeline + /api/voice/capacity
 │   │   ├── chat.py                  # POST /api/chat — REST text chat
 │   │   ├── tts.py                   # POST /api/tts — REST text-to-speech → WAV
 │   │   ├── auth.py                  # /api/auth/* — register, login, logout, me
-│   │   ├── admin.py                 # /api/admin/* — RBAC-protected admin ops
+│   │   ├── admin.py                 # /api/admin/* — RBAC-protected admin ops, reports, settings
 │   │   ├── appointments.py          # /api/appointments/* — full appointment CRUD
 │   │   ├── customers.py             # /api/customers/* — patient profiles & history
-│   │   ├── doctors.py               # /api/doctors/* — doctor directory (create/list/fetch)
-│   │   └── documents.py             # /api/documents/* — PDF ingestion and RAG indexing
+│   │   ├── doctors.py               # /api/doctors/* — doctor directory CRUD
+│   │   └── documents.py             # /api/documents/* + GET /api/hospital-info
 │   │
 │   ├── services/                    # Business logic layer — reusable, testable
-│   │   ├── orchestrator.py          # ★ LangGraph turn pipeline + MongoDBSaver checkpointer
+│   │   ├── orchestrator.py          # ★ LangGraph turn pipeline + checkpointer
+│   │   ├── intent_router.py         # Deterministic intent classification
+│   │   ├── crud_tools.py            # 8 Pydantic-validated MongoDB CRUD tools
+│   │   ├── booking_suggestions.py   # Suggestion-based booking options & resolution
+│   │   ├── hospital_info.py         # Extracts & caches hospital info from active PDFs
 │   │   ├── chat.py                  # LangChain chain: system prompt + RAG context + Groq
-│   │   ├── rag.py                   # RAG orchestrator: embed question → Qdrant search
-│   │   ├── embeddings.py            # Gemini embedding-2 client (768-dim)
-│   │   ├── vector_store.py          # Qdrant: collection init, upsert, cosine search
+│   │   ├── rag.py                   # RAG orchestrator with TTL query/answer caches
+│   │   ├── embeddings.py            # Gemini embedding-2 client (768-dim) + LRU cache
+│   │   ├── vector_store.py          # Qdrant: collection init, batched upsert, cosine search
 │   │   ├── speech_to_text.py        # ★ SarvamSTT: streaming STT (saaras:v4, 16 kHz, VAD)
 │   │   ├── text_to_speech.py        # ★ StreamingSpeech: Sarvam TTS (bulbul:v3, 24 kHz)
 │   │   ├── appointment_agent.py     # LLM tool-calling appointment flow (state machine)
 │   │   ├── appointment_tools.py     # find_doctors / check_doctor_availability tools
+│   │   ├── checkpoint_saver.py      # MongoDBSaver wrapper with MemorySaver fallback
 │   │   ├── conversation_memory.py   # Persist conversations + messages to MongoDB
+│   │   ├── failsafe.py              # STT quality heuristics & fallback prompts
+│   │   ├── perf_metrics.py          # Per-turn latency instrumentation
+│   │   ├── prerecorded_audio.py     # Pre-synthesized audio phrase cache
+│   │   ├── rate_limiter.py          # Active call slot limiter (MAX_ACTIVE_CALLS)
+│   │   ├── sentence_buffer.py       # Streaming sentence boundary splitter for TTS
+│   │   ├── stt_normalization.py     # Fuzzy hospital/doctor keyterm normalization
 │   │   ├── memory/                  # LangGraph memory layer
 │   │   │   ├── tokens.py            # tiktoken budgeting (o200k_base)
 │   │   │   ├── stores.py            # Rolling summary + long-term facts CRUD
 │   │   │   ├── context_builder.py   # Token-budgeted prompt assembly
 │   │   │   ├── semantic.py          # Qdrant conversation_memories index/search
 │   │   │   └── updater.py           # Background summary/facts/semantic updates
-│   │   ├── security.py              # bcrypt password hashing + secrets session ID
-│   │   └── stt/                     # Legacy local STT artifacts (sravaani model cache)
+│   │   └── security.py              # bcrypt password hashing + secrets session ID
 │   │
 │   ├── database/                    # Database connection singletons
 │   │   ├── mongodb.py               # MongoClient + users/conversations/messages collections
@@ -302,65 +319,70 @@ ai-voice-receptionist/
 │   │   ├── create_admin.py          # CLI script to seed first admin account
 │   │   └── seed_doctors.py          # CLI script to seed the doctors collection
 │   │
-│   └── Test/                        # Test scripts + audio fixtures
-│       ├── test_auth.py             # Auth + RBAC flow tests
-│       ├── test_db.py               # MongoDB connection tests
-│       ├── test_embeddings.py       # Gemini embedding tests
-│       ├── test_qdrant_connection.py # Qdrant connectivity tests
-│       ├── test_rag_chat.py         # End-to-end RAG + chat tests
-│       ├── test_appointment_agent.py# Appointment agent tests
-│       ├── test_appointment_availability.py / test_availability.py
-│       ├── test_doctor_lookup.py    # Doctor directory tests
-│       ├── test_sarvam.py           # Sarvam STT/TTS connectivity tests
-│       ├── test_orchestrator.py     # LangGraph turn pipeline + memory recall tests
-│       ├── test_memory_stores.py    # Summary/facts store tests
-│       ├── test_context_builder.py  # Token budgeting tests
-│       ├── test_memory_updater.py   # Background summary/facts update tests
-│       └── test_voice_e2e.py        # ★ Live WS end-to-end (auth → STT → AI → TTS)
+│   └── Test/                        # Test suites, fixtures, and benchmarks
+│       ├── appointments/            # test_appointment_agent.py, test_availability.py, test_doctor_lookup.py
+│       ├── auth_db/                 # test_auth.py, test_db.py
+│       ├── benchmarks/              # benchmark_ttfa.py, load_test.py
+│       ├── fixtures/                # generate_fixtures.py
+│       ├── memory_orchestrator/     # test_orchestrator.py, test_context_builder.py, test_memory_*.py
+│       ├── rag/                     # test_embeddings.py, test_qdrant_connection.py, test_rag_chat.py
+│       └── voice_e2e/               # test_voice_e2e.py, test_booking_suggestions.py, test_robustness.py, test_sarvam.py
 │
-└── frontend/                        # Next.js application (portal + admin)
-    ├── package.json                 # Next.js 16, React 19, Tailwind 4, lucide-react, recharts
+└── frontend/                        # Next.js 16 application (portal + admin)
+    ├── package.json                 # Next.js 16, React 19, Tailwind 4, GSAP, Sonner, Recharts
     ├── next.config.mjs
-    ├── tsconfig.json                # TypeScript (admin dashboard + lib)
+    ├── tsconfig.json                # TypeScript (admin dashboard + lib + ui)
     ├── eslint.config.mjs
     │
     ├── public/
     │   └── pcm-worklet.js           # ★ AudioWorklet: downsample mic → 16 kHz PCM16
     │
     ├── lib/
-    │   ├── api.ts                   # API base URL + apiFetch/apiRequest (credentials: include)
-    │   ├── mappers.ts                # Backend → UI model mappers
-    │   └── navigation.ts             # Admin sidebar navigation
-    ├── data/                        # Demo/static datasets for admin pages
+    │   ├── api.ts                   # API base URL + apiFetch/apiRequest/api.upload
+    │   ├── gsap.ts                  # GSAP plugin setup + reduced-motion + tactile press helpers
+    │   ├── mappers.ts               # Backend → UI model mappers
+    │   └── navigation.ts            # Admin sidebar navigation
+    ├── data/                        # Static/fallback datasets for admin pages
     ├── types/                       # Shared TS types (appointment, doctor, reports, ...)
     │
+    ├── components/
+    │   ├── ui/                      # Shared UI primitives
+    │   │   ├── AnimatedCounter.tsx  # GSAP KPI number roll-up with tabular-nums
+    │   │   ├── BookingConfirmedBadge.tsx # Animated SVG checkmark + booking summary
+    │   │   ├── MotionPrimitives.tsx # PageReveal + useTableRowStagger
+    │   │   ├── Skeleton.tsx         # #EEF1EC shimmer skeletons (Dashboard, Table, Chart, Form)
+    │   │   └── ToastProvider.tsx    # Sonner toaster in Eucalyptus & Warm Ivory
+    │   └── admin/                   # Admin dashboard components (TSX)
+    │       ├── AdminLayout.tsx · Header.tsx · Sidebar.tsx
+    │       └── dashboard|appointments|doctors|patients|
+    │           knowledge-base|reports|ai-receptionist|settings/
+    │
     └── app/
-        ├── layout.js                 # Root layout — Geist fonts, full-height body
-        ├── page.js                   # Patient portal — tabs (dashboard / AI receptionist / booking / ...)
-        ├── globals.css               # Tailwind base + custom animations
-        ├── login/page.js             # Login screen
-        ├── signup/page.js            # Registration screen
-        ├── admin/                    # Admin dashboard (TS)
-        │   ├── layout.tsx            # Admin shell (sidebar + header)
-        │   ├── page.tsx              # Redirects to /admin/dashboard
+        ├── layout.js                # Root layout — Bricolage Grotesque, Plus Jakarta Sans, JetBrains Mono + ToastProvider
+        ├── template.tsx             # Route-level PageReveal transition wrapper
+        ├── loading.js               # Patient portal route skeleton
+        ├── page.js                  # Patient portal — tabs (dashboard / AI receptionist / booking / ...)
+        ├── globals.css              # Eucalyptus & Warm Ivory tokens, @theme inline, global cursor-pointer
+        ├── login/page.js            # Login screen
+        ├── signup/page.js           # Registration screen
+        ├── admin/                   # Admin dashboard routes + loading.tsx skeletons
+        │   ├── layout.tsx           # Admin shell (sidebar + header)
+        │   ├── page.tsx             # Redirects to /admin/dashboard
         │   └── dashboard|appointments|doctors|patients|
         │       knowledge-base|reports|ai-receptionist|settings/
         └── components/
-            ├── AiReceptionistView.jsx # ★ Live voice UI: WS client, mic stream, playback
+            ├── AiReceptionistView.jsx # ★ Live voice UI: WS client, VAD, booking chips, GSAP waveform
             ├── AuthProvider.jsx       # Session state (login/logout/useAuth)
             ├── AuthShell.jsx          # Shared login/signup layout
             ├── micPcmStream.js        # startPcmStream(): mic → 16 kHz PCM16 chunks
+            ├── vadConfig.js           # Silero VAD & barge-in thresholds
             ├── Sidebar.jsx            # Patient portal navigation
-            ├── DashboardView.jsx      # Portal dashboard
-            ├── BookAppointmentView.jsx # Booking flow
-            ├── MyAppointmentsView.jsx # Appointment history
+            ├── DashboardView.jsx      # Portal dashboard with KPI counters & highlight fade
+            ├── BookAppointmentView.jsx # Booking flow with checkmark confirmation animation
+            ├── MyAppointmentsView.jsx # Appointment history, reschedule, cancel
             ├── ProfileView.jsx        # Patient profile editor
-            ├── HospitalInfoView.jsx   # Static hospital information
-            ├── VoiceRecorder.jsx       # Legacy voice UI (superseded by AiReceptionistView)
-            └── admin/                 # Admin dashboard components (TSX)
-                ├── dashboard|appointments|doctors|patients|
-                │   knowledge-base|reports|settings/
-                └── ai-receptionist/
+            ├── HospitalInfoView.jsx   # Hospital information synced from Knowledge Base PDFs
+            └── VoiceRecorder.jsx      # Legacy voice UI (superseded by AiReceptionistView)
 ```
 
 ---
@@ -653,14 +675,17 @@ Browser mic → AudioWorklet (pcm-downsampler) → 16 kHz mono PCM16 frames
 
 **Language selection:** the UI exposes a language picker persisted in `localStorage`; the chosen code is sent as `?lang=` (e.g. `hi-IN`). The same language drives STT, the LLM reply (via prompt hinting), and the TTS voice. Supported: `en-IN`, `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `od-IN`.
 
-### 📄 Document Indexing (RAG Setup)
+### 📄 Document Indexing & Hospital Information Sync
 
 ```
-Admin uploads PDF → POST /api/documents/index (multipart: business_id + file)
-    └── PyMuPDF extracts text per page
+Admin uploads PDF → POST /api/documents/index (multipart: business_id, category, file)
+    └── PyMuPDF extracts text per page (up to 20 MB)
     └── RecursiveCharacterTextSplitter → chunks (800 chars, 120 overlap)
     └── Gemini embed_content() → 768-dim vectors per chunk
-    └── Qdrant upsert with business_id payload filter
+    └── Qdrant batched upsert with business_id + doc_id payload filters
+    └── MongoDB knowledge_documents insert + RAG cache invalidation
+    └── services/hospital_info.py extracts structured hospital details → MongoDB hospital_info
+    └── Patient Portal HospitalInfoView fetches GET /api/hospital-info & formats for UI
 ```
 
 ### 🔐 Authentication Flow
@@ -797,22 +822,33 @@ SESSION_COOKIE_SAMESITE=lax
 SARVAM_API_KEY=your_sarvam_api_key
 SARVAM_STT_MODEL=saaras:v4          # Streaming speech-to-text model
 SARVAM_TTS_MODEL=bulbul:v3          # Text-to-speech model
-SARVAM_TTS_SPEAKER=shubh            # Voice
+SARVAM_TTS_SPEAKER=ishita           # Default TTS voice
 
 # ── Groq (LLM) ───────────────────────────────────────────
 GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-120b
+GROQ_REASONING_EFFORT=low
+CHAT_MAX_TOKENS=120
+GROQ_VOICE_TIMEOUT_SECONDS=6.0
+GROQ_MAX_RETRIES=0
+VOICE_TURN_TIMEOUT_SECONDS=9.0
 
 # ── Google Gemini (Embeddings) ───────────────────────────
 GEMINI_API_KEY=your_gemini_api_key
 
 # ── Qdrant (Vector Store) ────────────────────────────────
-QDRANT_URL=https://your-cluster.qdrant.io    # Required — no default
-QDRANT_API_KEY=your_qdrant_api_key           # Required — no default
+QDRANT_URL=http://127.0.0.1:6333    # Or Qdrant Cloud URL (https://...)
+QDRANT_API_KEY=                     # Required for Qdrant Cloud
 QDRANT_COLLECTION_NAME=business_documents
+QDRANT_PREFER_GRPC=True
+QDRANT_CLIENT_TIMEOUT_SECONDS=2.0
 
-# ── RAG ──────────────────────────────────────────────────
+# ── RAG & Caching ────────────────────────────────────────
 RAG_DEFAULT_BUSINESS_ID=your-hospital-id    # Used by voice sessions to scope Qdrant search
+RAG_TOP_K=3
+RAG_CACHE_TTL_SECONDS=300
+EMBEDDING_CACHE_MAXSIZE=2000
+EMBEDDING_CACHE_TTL_SECONDS=3600
 
 # ── Conversational Memory (LangGraph) ────────────────────
 MEMORY_ENABLED=True                         # Master switch for the memory layer
@@ -825,11 +861,16 @@ MEMORY_SEMANTIC_ENABLED=True                # Defaults to QDRANT_ENABLED when un
 MEMORY_SEMANTIC_TOP_K=3                     # Qdrant hits injected per turn
 QDRANT_MEMORY_COLLECTION_NAME=conversation_memories
 
+# ── Capacity & Voice Heuristics ──────────────────────────
+MAX_ACTIVE_CALLS=10                         # Concurrent WebSocket call limit
+CONFIRMATION_TTL_SECONDS=300
+BARGE_IN_MIN_SPEECH_MS=180
+
 # ── Legacy (still read by config.py, unused by the voice pipeline) ──
 DEEPGRAM_API_KEY=
 ```
 
-> **Note:** `QDRANT_URL` and `QDRANT_API_KEY` are required at startup — the server will refuse to start if they are missing.
+> **Note:** When `QDRANT_URL` is configured (defaults to `http://127.0.0.1:6333`), Qdrant is enabled; if Qdrant is unreachable at startup, the server logs a warning and continues without blocking startup.
 
 ### Optional Frontend Environment
 
@@ -933,12 +974,19 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 |---|---|---|---|
 | GET | `/api/admin/test` | Admin | Verify admin RBAC access |
 | POST | `/api/admin/create-admin` | Admin | Create a new admin account |
+| GET | `/api/admin/ai-receptionist` | Admin | Call logs, conversion stats, and service status |
+| GET | `/api/admin/reports` | Admin | Hospital & AI analytics report data |
+| GET | `/api/admin/settings` | Admin | Fetch hospital/admin workspace settings |
+| PUT | `/api/admin/settings` | Admin | Update hospital/admin workspace settings |
+| PUT | `/api/admin/profile` | Admin | Update admin profile details |
+| POST | `/api/admin/change-password` | Admin | Change authenticated admin password |
 
 ### Voice & Chat — `/api`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | WS | `/api/voice?lang=en-IN` | Session cookie | Real-time voice session (closes `1008` without a valid session) |
+| GET | `/api/voice/capacity` | None | Current active voice calls vs `MAX_ACTIVE_CALLS` |
 | POST | `/api/chat` | None | Text chat — body `{ "transcript": "..." }` → `{ "response": "..." }` |
 | POST | `/api/tts` | None | Text → WAV audio (REST) |
 
@@ -946,9 +994,11 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/api/doctors` | — | Create a doctor (201) |
-| GET | `/api/doctors` | — | List doctors |
-| GET | `/api/doctors/{doctor_id}` | — | Fetch a single doctor |
+| POST | `/api/doctors` | Admin | Create a doctor (201) |
+| GET | `/api/doctors` | User | List doctors |
+| GET | `/api/doctors/{doctor_id}` | User | Fetch a single doctor |
+| PATCH | `/api/doctors/{doctor_id}` | Admin | Update doctor details / availability / schedule |
+| DELETE | `/api/doctors/{doctor_id}` | Admin | Delete a doctor |
 
 ### Appointments — `/api/appointments`
 
@@ -962,6 +1012,7 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 | GET | `/api/appointments/{id}/status` | Owner/Admin | Appointment status only |
 | PATCH | `/api/appointments/{id}/cancel` | Owner/Admin | Cancel a scheduled appointment |
 | PATCH | `/api/appointments/{id}/reschedule` | Owner/Admin | Reschedule to a new time |
+| PATCH | `/api/appointments/{appointment_id}` | Admin | Update appointment fields/status |
 
 ### Customers — `/api/customers`
 
@@ -972,14 +1023,22 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 | GET | `/api/customers/{id}` | Owner/Admin | Get a customer's profile |
 | GET | `/api/customers/{id}/appointments` | Owner/Admin | A customer's appointment history |
 | GET | `/api/customers` | Admin | List all customers |
+| POST | `/api/customers` | Admin | Create a patient record (201) |
+| PUT | `/api/customers/{id}` | Admin | Update a patient record |
+| PATCH | `/api/customers/{id}/status` | Admin | Update patient Active/Inactive status |
+| DELETE | `/api/customers/{id}` | Admin | Delete a patient record |
 
-### Documents — `/api/documents`
+### Documents & Hospital Info — `/api`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | POST | `/api/documents/extract` | None | Extract text from a PDF (page-by-page) |
 | POST | `/api/documents/chunk` | None | Extract + chunk a PDF |
-| POST | `/api/documents/index` | None | Extract + chunk + embed + store in Qdrant |
+| POST | `/api/documents/index` | None | Extract + chunk + embed + store in Qdrant + sync hospital info |
+| GET | `/api/documents` | Admin | List indexed Knowledge Base documents |
+| PATCH | `/api/documents/{doc_id}` | Admin | Update document metadata/status + sync hospital info |
+| DELETE | `/api/documents/{doc_id}` | Admin | Delete document + Qdrant vectors + sync hospital info |
+| GET | `/api/hospital-info` | None | Return formatted hospital info derived from active PDFs |
 
 ### WebSocket Message Protocol (`/api/voice`)
 
@@ -987,17 +1046,22 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 
 | `type` | Payload | Meaning |
 |---|---|---|
-| `transcript` | `transcript`, `is_final`, `language` | User's final transcript |
-| `ai_thinking` | — | Transcript sent to the LLM, awaiting response |
-| `ai_response` | `response`, `language` | AI's text response |
+| `transcript` | `transcript`, `is_final`, `language` | User's interim or final transcript |
+| `ai_thinking` | — | Transcript sent to orchestrator, awaiting response |
+| `text_delta` | `delta` | Streaming AI text token delta |
+| `ai_response` | `response`, `language`, `appointment?` | AI's complete text response |
 | `ai_done` | — | TTS audio fully delivered |
+| `booking_suggestions` | `stage`, `options`, `selected_id`, `suggestion_id`, `allow_other` | Selectable doctor/date/time chips |
+| `booking_suggestions_clear` | — | Clear active booking suggestion chips |
+| `booking_confirmed` | `appointment` | Confirmed booking payload for UI badge & highlight |
 | `interrupt` | — | Stop all queued audio (barge-in) |
 | `fallback` | `message` | Degraded response (e.g. turn processing error) |
 | `error` | `message` | Fatal session error |
 
-**Server → Browser (Binary):** Raw linear16 PCM audio @ 24 kHz (stream it directly to the Web Audio playback scheduler)
+**Browser → Server (JSON / Binary):**
 
-**Browser → Server (Binary):** Raw 16 kHz mono PCM16 frames from the `pcm-downsampler` AudioWorklet (3200-byte / 100 ms frames)
+- Binary: Raw 16 kHz mono PCM16 frames from the `pcm-downsampler` AudioWorklet (3200-byte / 100 ms frames)
+- JSON: `select_option` (`suggestion_id`, `option_id`), `text_input` (`text`), `speech_start`, `barge_in`
 
 ---
 
@@ -1013,14 +1077,16 @@ uvicorn main:app --reload
 
 # Run test scripts
 cd backend
-python Test/test_auth.py
-python Test/test_db.py
-python Test/test_embeddings.py
-python Test/test_qdrant_connection.py
-python Test/test_rag_chat.py
-python Test/test_appointment_agent.py
-python Test/test_doctor_lookup.py
-python Test/test_sarvam.py           # Sarvam STT/TTS connectivity
+python Test/auth_db/test_auth.py
+python Test/auth_db/test_db.py
+python Test/rag/test_embeddings.py
+python Test/rag/test_qdrant_connection.py
+python Test/rag/test_rag_chat.py
+python Test/appointments/test_appointment_agent.py
+python Test/appointments/test_doctor_lookup.py
+python Test/voice_e2e/test_booking_suggestions.py
+python Test/voice_e2e/test_sarvam.py
+python Test/benchmarks/benchmark_ttfa.py
 
 # Create an admin account
 python scripts/create_admin.py --name "Admin" --email "admin@example.com" --password "secure123"
@@ -1089,17 +1155,20 @@ Set `RAG_DEFAULT_BUSINESS_ID=your-hospital-id` in `.env` so voice sessions use t
 
 ### NLP-Based MongoDB CRUD Tools (Groq GPT-OSS-120B + LangGraph)
 
-`backend/services/crud_tools.py` exposes predefined, Pydantic-validated hospital database tools bound to the authenticated caller's session (`user_id`, `user_name`, `user_email`, `user_role`) and integrated into `backend/services/orchestrator.py` via `crud_node`:
+`backend/services/crud_tools.py` exposes 8 predefined, Pydantic-validated hospital database tools bound to the authenticated caller's session (`user_id`, `user_name`, `user_email`, `user_role`) and integrated into `backend/services/orchestrator.py` via `crud_node`:
 
 | Tool | Intent | Pydantic Schema | Confirmation Required |
 |---|---|---|---|
 | `check_doctor_availability` | READ | `CheckDoctorAvailabilityInput` | No |
+| `get_doctor_details` | READ | `GetDoctorDetailsInput` | No |
+| `get_patient_profile` | READ | `GetPatientProfileInput` | No |
+| `update_patient_profile` | UPDATE | `UpdatePatientProfileInput` | No |
 | `lookup_appointments` | READ | `LookupAppointmentsInput` | No |
 | `book_appointment` | CREATE | `BookAppointmentInput` | Yes (`confirmed=True`) |
 | `reschedule_appointment` | UPDATE | `RescheduleAppointmentInput` | Yes (`confirmed=True`) |
 | `cancel_appointment` | DELETE | `CancelAppointmentInput` | Yes (`confirmed=True`) |
 
-- **No arbitrary DB access:** The LLM only invokes these 5 predefined `StructuredTool`s and never accesses MongoDB directly.
+- **No arbitrary DB access:** The LLM only invokes these 8 predefined `StructuredTool`s and never accesses MongoDB directly.
 - **Auth & Ownership:** Unauthenticated calls return `unauthorized`, and write operations delegate to `api.appointments` service functions which enforce ownership/RBAC.
 - **Confirmation Gate:** `CREATE`, `UPDATE`, and `DELETE` tools return `confirmation_required` until `confirmed=True` is passed after explicit user confirmation.
 

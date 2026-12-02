@@ -26,6 +26,7 @@ Note: the generally available endpoint returns the transcript after the
 speaker pauses (no word-by-word partials).
 """
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -74,38 +75,61 @@ class SarvamSTT:
 
         self._manager = None
         self._ws = None
+        self._connect_lock = asyncio.Lock()
 
     async def __aenter__(self):
-        keyterms = get_hospital_keyterms()
-        connect_kwargs = dict(
-            language_code=self.language_code,
-            model=SARVAM_STT_MODEL,
-            mode=self.mode,
-            sample_rate=str(STT_SAMPLE_RATE),
-            high_vad_sensitivity=True,   # snappier end-of-speech for conversation
-            vad_signals=True,            # START_SPEECH / END_SPEECH events -> barge-in
-        )
-        if keyterms and "v4" in (SARVAM_STT_MODEL or ""):
-            connect_kwargs["keyterms"] = json.dumps(keyterms)
-
-        self._manager = sarvam.speech_to_text_streaming.connect(**connect_kwargs)
-
-        self._ws = await self._manager.__aenter__()
-
+        await self._connect()
         return self
+
+    async def _connect(self) -> None:
+        async with self._connect_lock:
+            if self._ws is not None:
+                return
+            keyterms = get_hospital_keyterms()
+            connect_kwargs = dict(
+                language_code=self.language_code,
+                model=SARVAM_STT_MODEL,
+                mode=self.mode,
+                sample_rate=str(STT_SAMPLE_RATE),
+                high_vad_sensitivity=True,   # snappier end-of-speech for conversation
+                vad_signals=True,            # START_SPEECH / END_SPEECH events -> barge-in
+            )
+            if keyterms and "v4" in (SARVAM_STT_MODEL or ""):
+                connect_kwargs["keyterms"] = json.dumps(keyterms)
+
+            self._manager = sarvam.speech_to_text_streaming.connect(**connect_kwargs)
+            self._ws = await self._manager.__aenter__()
+
+    async def reconnect(self) -> None:
+        """Close any dead socket and open a fresh Sarvam STT stream."""
+        await self.close()
+        await self._connect()
 
     async def __aexit__(self, exc_type, exc, tb):
         await self.close()
 
     async def send_pcm(self, pcm: bytes) -> None:
-        if not pcm or self._ws is None:
+        if not pcm:
+            return
+        if self._ws is None:
+            await self._connect()
+        if self._ws is None:
             return
 
-        await self._ws.transcribe(
-            audio=base64.b64encode(pcm_to_wav(pcm)).decode("ascii"),
-            encoding="audio/wav",
-            sample_rate=STT_SAMPLE_RATE,   # must match the connect() sample_rate
-        )
+        try:
+            await self._ws.transcribe(
+                audio=base64.b64encode(pcm_to_wav(pcm)).decode("ascii"),
+                encoding="audio/wav",
+                sample_rate=STT_SAMPLE_RATE,   # must match the connect() sample_rate
+            )
+        except Exception:
+            await self.reconnect()
+            if self._ws is not None:
+                await self._ws.transcribe(
+                    audio=base64.b64encode(pcm_to_wav(pcm)).decode("ascii"),
+                    encoding="audio/wav",
+                    sample_rate=STT_SAMPLE_RATE,
+                )
 
     async def flush(self) -> None:
         """Signal Sarvam STT to finalize any buffered audio immediately."""

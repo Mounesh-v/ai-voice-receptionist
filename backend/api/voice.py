@@ -309,11 +309,19 @@ async def voice(websocket: WebSocket):
             async def stt_to_queue():
                 """
                 Sarvam STT events -> barge-in + finished transcripts.
+                Auto-reconnects on idle socket close (when VAD gates silence).
                 """
                 nonlocal speech_started_at
+                reconnects = 0
                 try:
-                    async for event in stt.events():
-                        await _handle_stt_event(event)
+                    while True:
+                        async for event in stt.events():
+                            await _handle_stt_event(event)
+                        reconnects += 1
+                        if reconnects > 5:
+                            raise RuntimeError("Sarvam STT connection closed repeatedly")
+                        await asyncio.sleep(0.3)
+                        await stt.reconnect()
                 except asyncio.CancelledError:
                     raise
                 except Exception as stt_err:
@@ -428,17 +436,14 @@ async def voice(websocket: WebSocket):
                         continue
 
                     if event_type == "closed":
-                        raise RuntimeError(
-                            "Sarvam STT connection closed: "
-                            + event.get("message", "")
-                        )
+                        msg = event.get("message", "")
+                        if "credits exhausted" in msg.lower() or "1003" in msg or "402" in msg:
+                            raise RuntimeError("Sarvam STT connection closed: " + msg)
+                        print("[STT] Sarvam STT closed (idle/transient), reconnecting:", msg)
+                        return
 
                     # "speech_end": nothing to do, the transcript
                     # event carries the result.
-
-                raise RuntimeError(
-                    "Sarvam STT connection closed"
-                )
             
             async def handle_turn(
                 transcript: str,

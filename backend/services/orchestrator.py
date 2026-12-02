@@ -305,25 +305,34 @@ async def load_memory(state: TurnState) -> dict:
             m = get_turn_metrics()
             shared_task = getattr(m, "shared_embed_task", None) if m is not None else None
             if shared_task is not None:
-                vec = await asyncio.shield(shared_task)
+                vec = await asyncio.wait_for(
+                    asyncio.shield(shared_task),
+                    timeout=RAG_EMBEDDING_TIMEOUT_MS / 1000.0,
+                )
             else:
                 from services.embeddings import embed_query_cached
-                vec = await asyncio.to_thread(embed_query_cached, transcript)
-            return await semantic_memory.async_search_relevant(
-                user_id,
-                transcript,
-                query_vector=vec,
-            )
+                vec = await asyncio.wait_for(
+                    asyncio.to_thread(embed_query_cached, transcript),
+                    timeout=RAG_EMBEDDING_TIMEOUT_MS / 1000.0,
+                )
+            t_q0 = time.perf_counter()
+            try:
+                return await asyncio.wait_for(
+                    semantic_memory.async_search_relevant(
+                        user_id,
+                        transcript,
+                        query_vector=vec,
+                    ),
+                    timeout=MEMORY_SEARCH_TIMEOUT_MS / 1000.0,
+                )
+            finally:
+                add_metric("memory_search_ms", (time.perf_counter() - t_q0) * 1000.0)
 
-        semantic_task = asyncio.create_task(asyncio.wait_for(
-            _run_semantic(),
-            timeout=MEMORY_SEARCH_TIMEOUT_MS / 1000.0,
-        ))
+        semantic_task = asyncio.create_task(_run_semantic())
         memory_tasks.append(("semantic", semantic_task))
 
-    # Await all started tasks concurrently, capturing exceptions per‑task.
+    # Await all started tasks concurrently, capturing exceptions per-task.
     results: dict[str, Any] = {}
-    t_mem_start = time.perf_counter()
     for name, task in memory_tasks:
         t_one = time.perf_counter()
         try:
@@ -331,12 +340,9 @@ async def load_memory(state: TurnState) -> dict:
             elapsed = (time.perf_counter() - t_one) * 1000.0
             if name in ("summary", "facts"):
                 add_metric("mongo_ms", elapsed)
-            elif name == "semantic":
-                add_metric("memory_search_ms", (time.perf_counter() - t_mem_start) * 1000.0)
         except Exception as error:  # noqa: BLE001
             elapsed = (time.perf_counter() - t_one) * 1000.0
             if name == "semantic":
-                add_metric("memory_search_ms", (time.perf_counter() - t_mem_start) * 1000.0)
                 m = get_turn_metrics()
                 if m is not None and isinstance(error, (TimeoutError, asyncio.TimeoutError)):
                     m.memory_search_timed_out = True

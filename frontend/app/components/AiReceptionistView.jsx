@@ -392,6 +392,8 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               const { MicVAD } = await import("@ricky0123/vad-web");
               const vad = await MicVAD.new({
                 getStream: async () => stream,
+                baseAssetPath: "/vad/",
+                onnxWASMBasePath: "/vad/",
                 positiveSpeechThreshold: VAD_CONFIG.positiveSpeechThreshold,
                 negativeSpeechThreshold: VAD_CONFIG.negativeSpeechThreshold,
                 minSpeechFrames: VAD_CONFIG.minSpeechFrames,

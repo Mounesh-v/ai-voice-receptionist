@@ -37,18 +37,18 @@ export function WelcomeSection({
   return (
     <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-medium text-secondary">Hospital overview</p>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight text-primary">
-          Good morning, Admin
+        <p className="text-sm font-medium text-accent">Operations</p>
+        <h2 className="mt-1 text-2xl font-semibold text-primary">
+          Hospital overview
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Hospital overview and operational summary.
+          Daily appointments, clinician availability, and patient activity.
         </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <p className="flex items-center gap-2 text-sm text-muted">
-          <CalendarDays aria-hidden="true" size={16} />
+          <CalendarDays aria-hidden="true" size={16} strokeWidth={1.5} />
           <time>{currentDate}</time>
         </p>
         <label className="flex h-10 items-center rounded-md border border-border bg-card px-3 text-sm text-text">

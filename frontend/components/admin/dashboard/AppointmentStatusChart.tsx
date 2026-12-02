@@ -29,7 +29,7 @@ export function AppointmentStatusChart({
   return (
     <section
       aria-label="Appointment status summary"
-      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="rounded-lg border border-border bg-card p-5"
     >
       <div className="mb-1">
         <h3 className="text-base font-semibold text-text">Appointment status</h3>
@@ -57,9 +57,9 @@ export function AppointmentStatusChart({
             </Pie>
             <Tooltip
               contentStyle={{
-                border: "1px solid #E5EAF0",
+                border: "1px solid rgba(17, 27, 39, 0.09)",
                 borderRadius: 8,
-                color: "#243447",
+                color: "#111b27",
                 fontSize: 12,
               }}
             />

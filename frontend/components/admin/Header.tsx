@@ -38,15 +38,15 @@ export function Header({ onOpenMenu }: HeaderProps) {
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <button
             aria-label="Open navigation menu"
-            className="rounded-md p-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary md:hidden"
+            className="rounded-md p-2 text-muted transition-colors hover:bg-surface-raised hover:text-primary md:hidden"
             onClick={onOpenMenu}
             type="button"
           >
-            <Menu aria-hidden="true" size={21} />
+            <Menu aria-hidden="true" size={20} strokeWidth={1.5} />
           </button>
           <div className="min-w-0">
-            <p className="mb-1 truncate text-xs text-slate-500">
-              Home <span className="px-1 text-slate-300">/</span> {pageTitle}
+            <p className="mb-1 truncate text-xs text-muted">
+              Home <span className="px-1 text-border">/</span> {pageTitle}
             </p>
             <h1 className="truncate text-lg font-semibold leading-6 text-primary">
               {pageTitle}
@@ -54,11 +54,11 @@ export function Header({ onOpenMenu }: HeaderProps) {
           </div>
         </div>
 
-        <label className="relative order-3 flex h-10 w-full items-center gap-2 rounded-md border border-border bg-background px-3 text-slate-500 focus-within:border-secondary focus-within:ring-2 focus-within:ring-secondary/15 md:order-none md:w-64">
-          <Search aria-hidden="true" className="shrink-0" size={17} />
+        <label className="relative order-3 flex h-10 w-full items-center gap-2 rounded-md border border-border bg-background px-3 text-muted focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 md:order-none md:w-64">
+          <Search aria-hidden="true" className="shrink-0" size={16} strokeWidth={1.5} />
           <span className="sr-only">Workspace search, demo only</span>
           <input
-            className="min-w-0 flex-1 bg-transparent text-sm text-primary outline-none placeholder:text-slate-400"
+            className="min-w-0 flex-1 bg-transparent text-sm text-primary outline-none placeholder:text-muted/70"
             aria-label="Workspace search (demo only)"
             onChange={(event) => {
               setSearchText(event.target.value);
@@ -75,7 +75,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
           />
           {showSearchNotice && (
             <span
-              className="absolute left-0 top-full z-30 mt-2 w-72 rounded-md border border-border bg-card px-3 py-2 text-xs leading-5 text-muted shadow-lg"
+              className="absolute left-0 top-full z-30 mt-2 w-72 rounded-md border border-border bg-card px-3 py-2 text-xs leading-5 text-muted shadow-sm"
               role="status"
             >
               Workspace search is a demo control and is not connected to page data.
@@ -87,7 +87,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
           <div className="flex items-center gap-2.5 md:gap-3">
             <div
               aria-label={`Admin profile: ${displayName}`}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary/10 text-xs font-semibold text-secondary"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xs font-semibold text-accent"
             >
               {initials}
             </div>
@@ -95,18 +95,18 @@ export function Header({ onOpenMenu }: HeaderProps) {
               <p className="truncate text-sm font-medium leading-5 text-primary">
                 {displayName}
               </p>
-              <p className="truncate text-xs leading-4 text-slate-500">
+              <p className="truncate text-xs leading-4 text-muted">
                 {user?.role === "admin" ? "Administrator" : "User"}
               </p>
             </div>
             <button
               aria-label="Log out"
-              className="rounded-md p-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary"
+              className="rounded-md p-2 text-muted transition-colors hover:bg-surface-raised hover:text-primary"
               onClick={() => void handleLogout()}
               title="Log out"
               type="button"
             >
-              <LogOut aria-hidden="true" size={18} />
+              <LogOut aria-hidden="true" size={18} strokeWidth={1.5} />
             </button>
           </div>
         </div>

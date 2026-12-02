@@ -60,7 +60,7 @@ export function RecentAppointments({
   }, [selectedAppointment]);
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
+    <section className="rounded-lg border border-border bg-card">
       <div className="flex flex-col gap-4 border-b border-border p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="text-base font-semibold text-text">
@@ -108,7 +108,7 @@ export function RecentAppointments({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] border-collapse text-left text-sm">
           <thead>
-            <tr className="bg-background text-xs font-medium uppercase tracking-wide text-muted">
+            <tr className="bg-surface-raised/60 text-xs font-medium text-muted">
               <th className="px-5 py-3">Patient name</th>
               <th className="px-5 py-3">Doctor</th>
               <th className="px-5 py-3">Department</th>
@@ -120,7 +120,7 @@ export function RecentAppointments({
           </thead>
           <tbody className="divide-y divide-border">
             {filteredAppointments.map((appointment) => (
-              <tr className="text-text" key={appointment.id}>
+              <tr className="text-text transition-colors hover:bg-surface-raised/40" key={appointment.id}>
                 <td className="whitespace-nowrap px-5 py-3.5 font-medium">
                   {appointment.patient}
                 </td>
@@ -130,10 +130,10 @@ export function RecentAppointments({
                 <td className="whitespace-nowrap px-5 py-3.5">
                   {appointment.department}
                 </td>
-                <td className="whitespace-nowrap px-5 py-3.5">
+                <td className="whitespace-nowrap px-5 py-3.5 tabular-nums">
                   {appointment.date}
                 </td>
-                <td className="whitespace-nowrap px-5 py-3.5">
+                <td className="whitespace-nowrap px-5 py-3.5 tabular-nums">
                   {appointment.time}
                 </td>
                 <td className="whitespace-nowrap px-5 py-3.5">
@@ -146,11 +146,11 @@ export function RecentAppointments({
                 </td>
                 <td className="whitespace-nowrap px-5 py-3.5">
                   <button
-                    className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium text-secondary transition-colors hover:bg-secondary/10"
+                    className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
                     onClick={() => setSelectedAppointment(appointment)}
                     type="button"
                   >
-                    <Eye aria-hidden="true" size={14} />
+                    <Eye aria-hidden="true" size={14} strokeWidth={1.5} />
                     View
                   </button>
                 </td>
@@ -181,12 +181,12 @@ export function RecentAppointments({
           <section
             aria-labelledby="appointment-detail-title"
             aria-modal="true"
-            className="relative z-10 w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-xl"
+            className="relative z-10 w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-sm"
             role="dialog"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                <p className="text-xs font-medium text-muted">
                   Appointment {selectedAppointment.id}
                 </p>
                 <h4

@@ -18,22 +18,22 @@ export function StatCard({
   icon: Icon,
 }: StatCardProps) {
   return (
-    <article className="rounded-lg border border-border bg-card p-5 shadow-sm">
+    <article className="rounded-lg border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-muted">{label}</p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-text">
+          <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">
             {value}
           </p>
         </div>
         <span
-          className={`flex size-11 shrink-0 items-center justify-center rounded-md ${
+          className={`flex size-10 shrink-0 items-center justify-center rounded-md ${
             tone === "positive"
-              ? "bg-secondary/10 text-secondary"
+              ? "bg-accent/10 text-accent"
               : "bg-amber-50 text-amber-700"
           }`}
         >
-          <Icon aria-hidden="true" size={21} />
+          <Icon aria-hidden="true" size={20} strokeWidth={1.5} />
         </span>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">

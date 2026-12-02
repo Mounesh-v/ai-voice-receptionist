@@ -9,7 +9,6 @@ import {
   Headset,
   LayoutDashboard,
   LogOut,
-  Plus,
   Stethoscope,
   UsersRound,
   X,
@@ -78,7 +77,7 @@ export function Sidebar({
           title={showLabels ? undefined : item.label}
           type="button"
         >
-          <Icon aria-hidden="true" className="shrink-0" size={19} />
+          <Icon aria-hidden="true" className="shrink-0" size={18} strokeWidth={1.5} />
           <span className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
         </button>
       );
@@ -90,14 +89,14 @@ export function Sidebar({
         aria-current={active ? "page" : undefined}
         className={`flex min-h-11 items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors ${
           active
-            ? "border-secondary bg-white/10 font-medium text-white"
-            : "border-transparent text-slate-300 hover:bg-white/8 hover:text-white"
+            ? "border-accent bg-white/10 font-medium text-white"
+            : "border-transparent text-white/75 hover:bg-white/8 hover:text-white"
         } ${showLabels ? "" : "justify-center px-0"}`}
         href={item.href}
         onClick={onNavigate}
         title={showLabels ? undefined : item.label}
       >
-        <Icon aria-hidden="true" className="shrink-0" size={19} />
+        <Icon aria-hidden="true" className="shrink-0" size={18} strokeWidth={1.5} />
         <span className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
       </Link>
     );
@@ -106,7 +105,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Hospital administration"
-      className={`flex h-full flex-col bg-primary text-white ${
+      className={`flex h-full flex-col bg-surface-sidebar text-white ${
         isMobile ? "w-full" : isCollapsed ? "w-[76px]" : "w-64"
       }`}
     >
@@ -115,15 +114,15 @@ export function Sidebar({
           showLabels ? "gap-3 px-5" : "justify-center px-2"
         }`}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-white">
-          <Plus aria-hidden="true" size={22} strokeWidth={2.5} />
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-white">
+          <Stethoscope aria-hidden="true" size={18} strokeWidth={1.5} />
         </span>
         {showLabels && (
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold tracking-wide">
-              AI Hospital
+            <span className="block truncate text-sm font-semibold text-white">
+              MediVoice
             </span>
-            <span className="mt-0.5 block text-xs text-slate-300">
+            <span className="mt-0.5 block text-xs text-white/60">
               Practice Management
             </span>
           </span>
@@ -131,11 +130,11 @@ export function Sidebar({
         {isMobile && onClose && (
           <button
             aria-label="Close navigation menu"
-            className="ml-auto rounded-md p-2 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+            className="ml-auto rounded-md p-2 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" size={19} />
+            <X aria-hidden="true" size={18} strokeWidth={1.5} />
           </button>
         )}
       </div>
@@ -151,17 +150,17 @@ export function Sidebar({
           <button
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!isCollapsed}
-            className={`flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-sm text-slate-300 transition-colors hover:bg-white/10 hover:text-white ${
+            className={`flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-sm text-white/75 transition-colors hover:bg-white/10 hover:text-white ${
               isCollapsed ? "justify-center px-0" : ""
             }`}
             onClick={onToggleCollapse}
             type="button"
           >
             {isCollapsed ? (
-              <ChevronRight aria-hidden="true" size={19} />
+              <ChevronRight aria-hidden="true" size={18} strokeWidth={1.5} />
             ) : (
               <>
-                <ChevronLeft aria-hidden="true" size={19} />
+                <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.5} />
                 <span>Collapse sidebar</span>
               </>
             )}

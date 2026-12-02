@@ -37,7 +37,7 @@ export function AppointmentChart({
   return (
     <section
       aria-label="Appointment analytics"
-      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="rounded-lg border border-border bg-card p-5"
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -72,25 +72,25 @@ export function AppointmentChart({
             data={chartData}
             margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
           >
-            <CartesianGrid stroke="#E5EAF0" strokeDasharray="3 3" />
+            <CartesianGrid stroke="#e5e2dc" strokeDasharray="3 3" />
             <XAxis
               axisLine={false}
               dataKey="label"
-              tick={{ fill: "#718096", fontSize: 12 }}
+              tick={{ fill: "#636e7b", fontSize: 12 }}
               tickLine={false}
             />
             <YAxis
               allowDecimals={false}
               axisLine={false}
-              tick={{ fill: "#718096", fontSize: 12 }}
+              tick={{ fill: "#636e7b", fontSize: 12 }}
               tickLine={false}
               width={42}
             />
             <Tooltip
               contentStyle={{
-                border: "1px solid #E5EAF0",
+                border: "1px solid rgba(17, 27, 39, 0.09)",
                 borderRadius: 8,
-                color: "#243447",
+                color: "#111b27",
                 fontSize: 12,
               }}
             />
@@ -101,7 +101,7 @@ export function AppointmentChart({
             <Line
               dataKey="completed"
               name="Completed"
-              stroke="#087E8B"
+              stroke="#0c6b75"
               strokeWidth={2}
               dot={{ r: 3, strokeWidth: 0 }}
               activeDot={{ r: 5 }}

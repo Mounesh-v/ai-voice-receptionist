@@ -26,7 +26,7 @@ export function RecentActivities({
   activities: Activity[];
 }) {
   return (
-    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5">
       <div className="mb-4">
         <h3 className="text-base font-semibold text-text">Recent activity</h3>
         <p className="mt-1 text-xs text-muted">
@@ -42,8 +42,8 @@ export function RecentActivities({
 
           return (
             <li className="flex gap-3" key={activity.id}>
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background text-secondary">
-                <Icon aria-hidden="true" size={17} />
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-raised text-accent">
+                <Icon aria-hidden="true" size={17} strokeWidth={1.5} />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-text">{activity.title}</p>

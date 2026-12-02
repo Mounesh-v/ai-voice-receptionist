@@ -23,6 +23,7 @@ import { PatientTable, type PatientSortKey } from "@/components/admin/patients/P
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 import { tactilePressProps } from "@/lib/gsap";
+import { toast } from "sonner";
 import type {
   Patient,
   PatientFiltersState,
@@ -217,6 +218,9 @@ export function PatientManagement() {
           current.map((item) => (item.id === patient.id ? mapped : item)),
         );
         setAnnouncement(`${mapped.name}’s patient record was updated.`);
+        toast.success(`${mapped.name}'s patient record was updated`, {
+          id: `patient-update-${mapped.id}`,
+        });
       } else {
         const res = await api.post<{ customer: BackendCustomer }>(
           "/api/customers",
@@ -225,13 +229,14 @@ export function PatientManagement() {
         const mapped = mapPatient(res.customer);
         setPatients((current) => [mapped, ...current]);
         setAnnouncement(`${mapped.name} was added to the patient directory.`);
+        toast.success("New patient registered", { id: "patient-create" });
       }
       setFormState(null);
       setCurrentPage(1);
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "Could not save patient record.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not save patient record.";
+      setFormError(msg);
+      toast.error(msg, { id: "patient-save-error" });
     } finally {
       setSaving(false);
     }
@@ -247,11 +252,12 @@ export function PatientManagement() {
         current.filter((patient) => patient.id !== target.id),
       );
       setAnnouncement(`${target.name}’s patient record was removed.`);
+      toast.success("Patient record removed", { id: `patient-remove-${target.id}` });
       setPatientToRemove(null);
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Could not delete patient record.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not delete patient record.";
+      setLoadError(msg);
+      toast.error(msg, { id: "patient-remove-error" });
       setPatientToRemove(null);
     }
   };
@@ -267,15 +273,16 @@ export function PatientManagement() {
     try {
       await api.patch(`/api/customers/${patient.id}/status`, { status });
       setAnnouncement(`${patient.name}’s status changed to ${status}.`);
+      toast.success("Patient status updated", { id: `patient-status-${patient.id}` });
     } catch (err) {
       setPatients((current) =>
         current.map((item) =>
           item.id === patient.id ? { ...item, status: previous } : item,
         ),
       );
-      setLoadError(
-        err instanceof Error ? err.message : "Could not update patient status.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not update patient status.";
+      setLoadError(msg);
+      toast.error(msg, { id: `patient-status-error-${patient.id}` });
     }
   };
 

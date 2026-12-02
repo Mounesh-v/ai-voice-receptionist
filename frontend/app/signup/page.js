@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "../components/AuthProvider";
 import AuthShell, { AuthButton, AuthField } from "../components/AuthShell";
+import { toast } from "sonner";
 
 export default function SignupPage() {
   const { user, loading, signup } = useAuth();
@@ -39,9 +40,12 @@ export default function SignupPage() {
 
     try {
       await signup({ name: name.trim(), email, password });
+      toast.success("Account created successfully", { id: "auth-signup" });
       router.replace("/");
     } catch (err) {
-      setError(err.message || "Could not create your account.");
+      const msg = err.message || "Could not create your account.";
+      setError(msg);
+      toast.error(msg, { id: "auth-signup-error" });
     } finally {
       setSubmitting(false);
     }

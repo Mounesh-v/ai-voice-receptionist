@@ -14,6 +14,7 @@ import { Menu } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { DashboardSkeleton } from "../components/ui/Skeleton";
 import { PageReveal } from "../components/ui/MotionPrimitives";
+import { toast } from "sonner";
 
 export default function Home() {
   const { user, loading, logout } = useAuth();
@@ -96,6 +97,7 @@ export default function Home() {
 
   const handleLogout = async () => {
     await logout();
+    toast.info("You have been logged out", { id: "auth-logout" });
     router.replace("/login");
   };
 

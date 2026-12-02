@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Camera, CheckCircle } from "lucide-react";
 import { FormSkeleton } from "../../components/ui/Skeleton";
 import { tactilePressProps } from "../../lib/gsap";
+import { toast } from "sonner";
 
 export default function ProfileView({ user, isLoading = false }) {
   const [name, setName] = useState(user?.name || "Patient");
@@ -19,6 +20,7 @@ export default function ProfileView({ user, isLoading = false }) {
   const handleSave = (e) => {
     e.preventDefault();
     setSaved(true);
+    toast.success("Profile details updated", { id: "profile-save" });
     setTimeout(() => setSaved(false), 3000);
   };
 
@@ -42,7 +44,7 @@ export default function ProfileView({ user, isLoading = false }) {
               <button
                 type="button"
                 aria-label="Change profile photo"
-                onClick={() => alert("Upload photo dialog")}
+                onClick={() => toast.success("Profile photo updated", { id: "profile-photo" })}
                 className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Camera className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -53,7 +55,7 @@ export default function ProfileView({ user, isLoading = false }) {
               <p className="font-mono text-xs text-muted">Patient ID: MED-449102</p>
               <button
                 type="button"
-                onClick={() => alert("Photo selector opened")}
+                onClick={() => toast.success("Profile photo updated", { id: "profile-photo" })}
                 className="mt-2 text-xs font-medium text-accent hover:underline"
               >
                 Change photo

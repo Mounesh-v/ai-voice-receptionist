@@ -23,6 +23,7 @@ import { DoctorFormDialog } from "@/components/admin/doctors/DoctorFormDialog";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 import { tactilePressProps } from "@/lib/gsap";
+import { toast } from "sonner";
 import {
   DoctorProfileDialog,
   DoctorScheduleDialog,
@@ -241,6 +242,7 @@ export function DoctorManagement() {
           ),
         );
         setAnnouncement(`${mapped.name} was updated.`);
+        toast.success(`Doctor ${mapped.name} updated`, { id: `doc-update-${mapped.id}` });
       } else {
         const created = await api.post<{ doctor: BackendDoctor }>(
           "/api/doctors",
@@ -252,12 +254,18 @@ export function DoctorManagement() {
         const mapped = mapDoctor(created.doctor);
         setDoctors((current) => [{ ...mapped, photoUrl }, ...current]);
         setAnnouncement(`${mapped.name} was added.`);
+        toast.success(
+          `Doctor ${mapped.name} added to ${mapped.department || "Hospital"}`,
+          { id: "doc-create" },
+        );
       }
 
       setFormState(null);
       return undefined;
     } catch (err) {
-      return err instanceof Error ? err.message : "Could not save the doctor.";
+      const msg = err instanceof Error ? err.message : "Could not save the doctor.";
+      toast.error(msg, { id: "doc-save-error" });
+      return msg;
     } finally {
       setSaving(false);
     }
@@ -289,15 +297,17 @@ export function DoctorManagement() {
         ),
       );
       setAnnouncement(`${doctor.name}'s availability updated to ${availability}.`);
+      toast.success("Doctor availability updated", { id: `doc-avail-${doctor.id}` });
     } catch (err) {
       setDoctors((current) =>
         current.map((item) =>
           item.id === doctor.id ? { ...item, availability: previous } : item,
         ),
       );
-      setLoadError(
-        err instanceof Error ? err.message : "Could not update doctor availability.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not update doctor availability.";
+      setLoadError(msg);
+      toast.error(msg, { id: `doc-avail-err-${doctor.id}` });
     }
   };
 
@@ -342,6 +352,7 @@ export function DoctorManagement() {
       }
       setRemoveDoctor(null);
       setAnnouncement(`${target.name} was removed.`);
+      toast.success("Doctor removed", { id: `doc-remove-${target.id}` });
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Could not remove doctor.",

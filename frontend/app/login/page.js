@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "../components/AuthProvider";
 import AuthShell, { AuthButton, AuthField } from "../components/AuthShell";
+import { toast } from "sonner";
 
 function readNextPath() {
   if (typeof window === "undefined") return null;
@@ -46,9 +47,16 @@ export default function LoginPage() {
 
     try {
       const loggedInUser = await login({ email, password });
+      const welcome =
+        loggedInUser?.role === "admin"
+          ? "Signed in as Administrator"
+          : `Welcome back, ${loggedInUser?.name ? loggedInUser.name.split(" ")[0] : "Patient"}!`;
+      toast.success(welcome, { id: "auth-login" });
       router.replace(resolvePostLoginPath(loggedInUser));
     } catch (err) {
-      setError(err.message || "Invalid email or password");
+      const msg = err.message || "Invalid email or password";
+      setError(msg);
+      toast.error(msg, { id: "auth-login-error" });
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,6 @@
 import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import AuthProvider from "./components/AuthProvider";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -35,7 +36,10 @@ export default function RootLayout({ children }) {
       className={`${bricolage.variable} ${jakarta.variable} ${jetbrains.variable} h-full`}
     >
       <body className="min-h-full flex flex-col bg-[#F7F8F5] text-[#162420] font-body antialiased overflow-x-hidden">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          {children}
+          <ToastProvider />
+        </AuthProvider>
       </body>
     </html>
   );

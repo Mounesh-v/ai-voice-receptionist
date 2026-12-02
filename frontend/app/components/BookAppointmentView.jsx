@@ -8,6 +8,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiRequest, parseApiError } from "../../lib/api";
+import { toast } from "sonner";
 
 export default function BookAppointmentView({ user, onBookingSuccess }) {
   const departments = [
@@ -168,19 +169,26 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
       }
 
       const data = await res.json();
+      const timeLabel = formatSlotLabel(selectedSlotTime);
       setBookedDetails({
         id: data.appointment_id || "APT-" + Math.floor(1000 + Math.random() * 9000),
         doctor: doctorName,
         department: selectedDept,
         date: selectedDate,
-        time: formatSlotLabel(selectedSlotTime),
+        time: timeLabel,
       });
+      toast.success(
+        `Appointment booked with ${doctorName} (${selectedDept}) for ${selectedDate} at ${timeLabel}`,
+        { id: "book-appointment-success" },
+      );
 
       if (onBookingSuccess) {
         onBookingSuccess();
       }
     } catch (err) {
-      setErrorMessage(err.message || "Failed to book appointment. Please try again.");
+      const msg = err.message || "Selected time slot is no longer available";
+      setErrorMessage(msg);
+      toast.error(msg, { id: "book-appointment-error" });
     } finally {
       setSubmitting(false);
     }

@@ -19,6 +19,7 @@ import { DocumentUpload } from "@/components/admin/knowledge-base/DocumentUpload
 import { KnowledgeBaseOverview } from "@/components/admin/knowledge-base/KnowledgeBaseOverview";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { tactilePressProps } from "@/lib/gsap";
+import { toast } from "sonner";
 import { getKnowledgeBaseCounts, KnowledgeBaseStats } from "@/components/admin/knowledge-base/KnowledgeBaseStats";
 import type {
   DocumentCategory,
@@ -146,6 +147,7 @@ export function KnowledgeBaseManagement() {
   const resetFilters = () => {
     setFilters(defaultFilters);
     setCurrentPage(1);
+    toast.info("Filters cleared", { id: "kb-filters-reset" });
   };
 
   const selectCategory = (category: DocumentCategory) => {
@@ -176,6 +178,14 @@ export function KnowledgeBaseManagement() {
     setUploadError("");
     setUploading(true);
     setUploadProgress(10);
+    const uploadToastId = "kb-upload-index";
+    const firstFileName = filesToUpload[0]?.name || "Document";
+    toast.loading(
+      filesToUpload.length === 1
+        ? `Indexing '${firstFileName}' into Qdrant...`
+        : `Indexing ${filesToUpload.length} PDFs into Qdrant...`,
+      { id: uploadToastId },
+    );
 
     try {
       const uploaded: KnowledgeDocument[] = [];
@@ -233,17 +243,24 @@ export function KnowledgeBaseManagement() {
       setAnnouncement(
         `${uploaded.length} PDF ${uploaded.length === 1 ? "document was" : "documents were"} indexed into the knowledge base.`,
       );
+      toast.success("Document indexed and active for AI Receptionist", {
+        id: uploadToastId,
+      });
       window.setTimeout(() => {
         setUploadOpen(false);
         setUploadProgress(0);
       }, 400);
     } catch (error) {
       setUploadProgress(0);
-      setUploadError(
+      const msg =
         error instanceof Error
           ? `Upload failed: ${error.message}`
-          : "The selected PDFs could not be indexed.",
-      );
+          : "The selected PDFs could not be indexed.";
+      setUploadError(msg);
+      toast.error("Failed to index document", {
+        id: uploadToastId,
+        description: msg,
+      });
     } finally {
       setUploading(false);
     }
@@ -329,11 +346,14 @@ export function KnowledgeBaseManagement() {
         current.filter((document) => document.id !== target.id),
       );
       setAnnouncement(`${target.name} was removed from the knowledge base.`);
+      toast.success("Document removed from knowledge base", {
+        id: `kb-delete-${target.id}`,
+      });
       setDocumentToDelete(null);
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Could not delete document.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not delete document.";
+      setLoadError(msg);
+      toast.error(msg, { id: "kb-delete-error" });
       setDocumentToDelete(null);
     }
   };

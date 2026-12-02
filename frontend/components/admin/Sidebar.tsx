@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
+import { toast } from "sonner";
 import { gsap, useGSAP } from "@/lib/gsap";
 import {
   BookOpen,
@@ -86,6 +87,7 @@ export function Sidebar({
 
   const handleLogout = async () => {
     await logout();
+    toast.info("You have been logged out", { id: "auth-logout" });
     router.replace("/login");
   };
 

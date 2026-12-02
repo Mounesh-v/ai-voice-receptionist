@@ -18,6 +18,7 @@ import { apiRequest } from "../../lib/api";
 import { startPcmStream } from "@/app/components/micPcmStream";
 import { VAD_CONFIG } from "@/app/components/vadConfig";
 import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
+import { toast } from "sonner";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
 
@@ -169,6 +170,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
   function handleLanguageChange(code) {
     setLanguage(code);
+    const chosen = LANGUAGES.find((item) => item.code === code);
+    toast.info(`Conversation language set to ${chosen?.label || code}`, {
+      id: "voice-lang-change",
+    });
 
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, code);
@@ -367,6 +372,11 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
       socket.onopen = async () => {
         try {
           setConnectionStatus("Connected");
+          const chosen = LANGUAGES.find((item) => item.code === language);
+          toast.success(
+            `Voice receptionist connected (${chosen?.label || language})`,
+            { id: "voice-session-status" },
+          );
 
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: {
@@ -629,16 +639,13 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
       };
 
       socket.onerror = () => {
-        console.error(
-          "WebSocket error — readyState:",
-          socket.readyState,
-          "url:",
-          socket.url,
-        );
         setConnectionStatus("Error");
-        setError(
-          "Unable to connect to AI voice backend. Start the backend with: uvicorn main:app --reload",
-        );
+        const msg =
+          "Unable to connect to AI voice backend. Start the backend with: uvicorn main:app --reload";
+        setError(msg);
+        toast.error("Connection lost. Reconnecting to MediVoice AI...", {
+          id: "voice-ws-error",
+        });
       };
 
       socket.onclose = () => {
@@ -647,8 +654,12 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
         setIsSessionActive(false);
       };
     } catch (err) {
-      console.error("Error:", err);
-      setError("Failed to start voice session.");
+      const msg =
+        err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError"
+          ? "Microphone access denied — please allow mic permissions"
+          : "Failed to start voice session.";
+      setError(msg);
+      toast.error(msg, { id: "voice-start-error" });
       setConnectionStatus("Disconnected");
     }
   }
@@ -731,6 +742,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
     setIsSessionActive(false);
     setCurrentTranscript("");
     setConnectionStatus("Idle");
+    toast.info("Voice session ended", { id: "voice-session-status" });
   }
 
   useEffect(() => {

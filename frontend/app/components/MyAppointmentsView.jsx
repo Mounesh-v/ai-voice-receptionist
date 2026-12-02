@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiRequest, parseApiError } from "../../lib/api";
 import { TableSkeleton } from "../../components/ui/Skeleton";
+import { toast } from "sonner";
 
 export default function MyAppointmentsView({
   appointments = [],
@@ -82,12 +83,15 @@ export default function MyAppointmentsView({
         type: "success",
         text: "Appointment cancelled successfully.",
       });
+      toast.success("Appointment cancelled", { id: `cancel-apt-${aptId}` });
       if (onRefresh) onRefresh();
     } catch (err) {
+      const msg = err.message || "Failed to cancel appointment.";
       setActionFeedback({
         type: "error",
-        text: err.message || "Failed to cancel appointment.",
+        text: msg,
       });
+      toast.error(msg, { id: `cancel-apt-error-${aptId}` });
     } finally {
       setActionLoading(false);
     }
@@ -117,13 +121,18 @@ export default function MyAppointmentsView({
         type: "success",
         text: "Appointment rescheduled successfully!",
       });
+      toast.success(`Appointment rescheduled to ${newDate} at ${newTime}`, {
+        id: `reschedule-apt-${rescheduleApt.appointment_id}`,
+      });
       setRescheduleApt(null);
       if (onRefresh) onRefresh();
     } catch (err) {
+      const msg = err.message || "Failed to reschedule appointment.";
       setActionFeedback({
         type: "error",
-        text: err.message || "Failed to reschedule appointment.",
+        text: msg,
       });
+      toast.error(msg, { id: "reschedule-apt-error" });
     } finally {
       setActionLoading(false);
     }

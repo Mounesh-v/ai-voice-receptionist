@@ -25,6 +25,7 @@ import {
 import { CancelConfirmationDialog } from "@/components/admin/appointments/CancelConfirmationDialog";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { tactilePressProps } from "@/lib/gsap";
+import { toast } from "sonner";
 import type {
   Appointment,
   AppointmentFiltersState,
@@ -184,6 +185,7 @@ export function AppointmentManagement() {
   const resetFilters = () => {
     setFilters(defaultFilters);
     setCurrentPage(1);
+    toast.info("Filters cleared", { id: "apt-filters-reset" });
   };
 
   const saveAppointment = async (values: AppointmentFormValues) => {
@@ -214,6 +216,10 @@ export function AppointmentManagement() {
           ),
         );
         setAnnouncement(`${mapped.patientName || values.patientName}'s appointment was updated.`);
+        toast.success(
+          `Appointment marked as ${mapped.status}`,
+          { id: `admin-apt-update-${existing.id}` },
+        );
       } else {
         if (!values.doctorId) {
           setFormError("Select a doctor.");
@@ -238,14 +244,18 @@ export function AppointmentManagement() {
         const mapped = mapAppointment(created, doctorsById);
         setAppointments((current) => [mapped, ...current]);
         setAnnouncement("Appointment booked successfully.");
+        toast.success(
+          `New appointment scheduled for ${mapped.patientName || "patient"}`,
+          { id: "admin-apt-create" },
+        );
       }
 
       setFormState(null);
       setCurrentPage(1);
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "Could not save the appointment.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not save the appointment.";
+      setFormError(msg);
+      toast.error(msg, { id: "admin-apt-error" });
     } finally {
       setSaving(false);
     }
@@ -257,6 +267,9 @@ export function AppointmentManagement() {
     setFormError("");
     try {
       await api.patch(`/api/appointments/${appointmentToCancel.id}/cancel`);
+      toast.success("Appointment cancelled", {
+        id: `admin-apt-cancel-${appointmentToCancel.id}`,
+      });
       setAppointments((current) =>
         current.map((appointment) =>
           appointment.id === appointmentToCancel.id

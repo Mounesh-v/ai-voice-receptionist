@@ -5,6 +5,7 @@ import { LogOut, Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { getPageTitle } from "@/lib/navigation";
 import { useAuth } from "@/app/components/AuthProvider";
+import { toast } from "sonner";
 
 type HeaderProps = {
   onOpenMenu: () => void;
@@ -29,6 +30,7 @@ export function Header({ onOpenMenu }: HeaderProps) {
 
   const handleLogout = async () => {
     await logout();
+    toast.info("You have been logged out", { id: "auth-logout" });
     router.replace("/login");
   };
 

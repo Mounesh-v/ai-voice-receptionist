@@ -56,7 +56,7 @@ from services.perf_metrics import (
     reset_turn_metrics,
     start_turn_metrics,
 )
-from services.rag import retrieve_business_context
+from services.rag import get_cached_faq_answer, retrieve_business_context, set_cached_faq_answer
 
 logger = logging.getLogger(__name__)
 
@@ -720,6 +720,24 @@ async def generate_node(state: TurnState) -> dict:
 
     memory_context = state.get("memory_context") or ""
     history = state.get("history") or []
+    rag_ctx = state.get("rag_context") or ""
+
+    # TTL FAQ answer cache (0 LLM calls on repeat FAQ questions, works past daily cap).
+    is_faq_eligible = (_fast_route(transcript) == "rag") and not history
+    if is_faq_eligible:
+        cached_faq = get_cached_faq_answer(transcript, RAG_DEFAULT_BUSINESS_ID, language)
+        if cached_faq:
+            return {
+                "response": cached_faq,
+                "reply_language": language,
+                "rag_context": "",
+                "memory_context": "",
+                "history": [],
+                "semantic_snippets": [],
+                "messages": _append_exchange(
+                    state.get("messages"), transcript, cached_faq
+                ),
+            }
 
     parts: list[str] = []
     async for tok in stream_response(
@@ -727,10 +745,12 @@ async def generate_node(state: TurnState) -> dict:
         business_id=RAG_DEFAULT_BUSINESS_ID,
         history=history or None,
         memory_context=memory_context or None,
-        retrieved_context=state.get("rag_context") or "",
+        retrieved_context=rag_ctx,
     ):
         parts.append(tok)
     answer = "".join(parts)
+    if is_faq_eligible and answer:
+        set_cached_faq_answer(transcript, RAG_DEFAULT_BUSINESS_ID, answer, language)
 
     return {
         "response": answer,

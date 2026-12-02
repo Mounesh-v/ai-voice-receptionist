@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import logging
 import re
 import time
@@ -9,6 +10,7 @@ from config import (
     RAG_EMBEDDING_TIMEOUT_MS,
     RAG_TOP_K,
 )
+from limits_config import FAQ_ANSWER_CACHE_MAXSIZE, FAQ_ANSWER_CACHE_TTL_S
 from services.embeddings import embed_query_cached, invalidate_embedding_cache
 from services.perf_metrics import add_metric, get_turn_metrics
 from services.vector_store import async_search_chunks
@@ -18,20 +20,61 @@ logger = logging.getLogger(__name__)
 # Normalized (business_id, query) -> (expires_at_monotonic, formatted_context)
 _rag_cache: dict[tuple[str, str], tuple[float, str]] = {}
 
+# Normalized (business_id, lang, query) -> (expires_at_monotonic, final_answer)
+_faq_answer_cache: OrderedDict[tuple[str, str, str], tuple[float, str]] = OrderedDict()
+
 
 def _normalize_query(q: str) -> str:
     return re.sub(r"\s+", " ", q.strip().lower().rstrip("?.!"))
 
 
+def get_cached_faq_answer(
+    question: str,
+    business_id: str,
+    language_code: str = "en-IN",
+) -> str | None:
+    """Return a cached final FAQ answer (0 LLM calls) if fresh."""
+    if FAQ_ANSWER_CACHE_TTL_S <= 0:
+        return None
+    key = (business_id.strip(), language_code or "en-IN", _normalize_query(question))
+    entry = _faq_answer_cache.get(key)
+    if entry is None:
+        return None
+    expires_at, answer = entry
+    if time.monotonic() < expires_at:
+        _faq_answer_cache.move_to_end(key)
+        return answer
+    _faq_answer_cache.pop(key, None)
+    return None
+
+
+def set_cached_faq_answer(
+    question: str,
+    business_id: str,
+    answer: str,
+    language_code: str = "en-IN",
+) -> None:
+    if FAQ_ANSWER_CACHE_TTL_S <= 0 or not answer.strip():
+        return
+    key = (business_id.strip(), language_code or "en-IN", _normalize_query(question))
+    _faq_answer_cache[key] = (time.monotonic() + FAQ_ANSWER_CACHE_TTL_S, answer)
+    _faq_answer_cache.move_to_end(key)
+    while len(_faq_answer_cache) > FAQ_ANSWER_CACHE_MAXSIZE:
+        _faq_answer_cache.popitem(last=False)
+
+
 def invalidate_rag_cache(business_id: str | None = None) -> None:
-    """Clear cached RAG contexts and query embeddings (called on document re-ingestion)."""
+    """Clear cached RAG contexts, FAQ answers, and query embeddings (called on document re-ingestion)."""
     invalidate_embedding_cache()
     if business_id is None:
         _rag_cache.clear()
+        _faq_answer_cache.clear()
         return
     bid = business_id.strip()
     for key in [k for k in _rag_cache if k[0] == bid]:
         _rag_cache.pop(key, None)
+    for key in [k for k in _faq_answer_cache if k[0] == bid]:
+        _faq_answer_cache.pop(key, None)
 
 
 async def retrieve_business_context(

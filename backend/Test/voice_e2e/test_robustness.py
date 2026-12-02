@@ -212,7 +212,9 @@ async def test_deferred_checkpoint_followup_and_isolation():
     got_a = await cp.aget_tuple(cfg1)
     assert got_a is not None and got_a.checkpoint["channel_values"]["messages"][0]["content"] == "Hi"
     await cp.flush_all()
-    print(f"test_deferred_checkpoint_followup_and_isolation OK (conv-B load {b_ms:.1f}ms)")
+    bg_ms = cp.last_save_complete_ms.get("conv-A", 0.0)
+    assert bg_ms >= 200.0, f"Expected >=200ms background save, got {bg_ms}"
+    print(f"test_deferred_checkpoint_followup_and_isolation OK (conv-B load {b_ms:.1f}ms, bg save {bg_ms:.1f}ms)")
 
 
 async def main():

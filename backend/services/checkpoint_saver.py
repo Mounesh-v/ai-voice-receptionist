@@ -44,6 +44,7 @@ class DeferredMongoCheckpointer(BaseCheckpointSaver):
         self._staged: dict[str, dict[str, Any]] = {}
         self._staged_writes: dict[str, list[tuple[RunnableConfig, Sequence[tuple[str, Any]], str, str]]] = {}
         self._pending_tasks: dict[str, asyncio.Task] = {}
+        self.last_save_complete_ms: dict[str, float] = {}
 
     def _lock_for(self, thread_id: str) -> asyncio.Lock:
         lock = self._locks.get(thread_id)
@@ -176,13 +177,14 @@ class DeferredMongoCheckpointer(BaseCheckpointSaver):
         self._staged_writes.setdefault(tid, []).append((config, writes, task_id, task_path))
         add_metric("checkpoint_save_ms", (time.perf_counter() - t0) * 1000.0)
 
-    async def _flush_thread_impl(self, thread_id: str) -> None:
+    async def _flush_thread_impl(self, thread_id: str, metrics_ref: Any = None) -> None:
         async with self._lock_for(thread_id):
             staged = self._staged.get(thread_id)
             writes = list(self._staged_writes.get(thread_id) or [])
             if staged is None and not writes:
                 return
 
+            t_bg0 = time.perf_counter()
             for attempt in range(self._max_retries + 1):
                 try:
                     if staged is not None:
@@ -203,6 +205,10 @@ class DeferredMongoCheckpointer(BaseCheckpointSaver):
                         )
                     self._staged.pop(thread_id, None)
                     self._staged_writes.pop(thread_id, None)
+                    complete_ms = round((time.perf_counter() - t_bg0) * 1000.0, 2)
+                    self.last_save_complete_ms[thread_id] = complete_ms
+                    if metrics_ref is not None:
+                        metrics_ref.checkpoint_save_complete_ms = complete_ms
                     return
                 except Exception as exc:
                     if attempt < self._max_retries:
@@ -215,7 +221,7 @@ class DeferredMongoCheckpointer(BaseCheckpointSaver):
                             exc,
                         )
 
-    def schedule_flush(self, thread_id: str) -> Optional[asyncio.Task]:
+    def schedule_flush(self, thread_id: str, metrics_ref: Any = None) -> Optional[asyncio.Task]:
         """Schedule a non-blocking background flush for ``thread_id``."""
         if not thread_id:
             return None
@@ -226,7 +232,7 @@ class DeferredMongoCheckpointer(BaseCheckpointSaver):
             prev = self._pending_tasks.get(thread_id)
             if prev is not None and prev is not asyncio.current_task() and not prev.done():
                 await asyncio.gather(prev, return_exceptions=True)
-            await self._flush_thread_impl(thread_id)
+            await self._flush_thread_impl(thread_id, metrics_ref=metrics_ref)
 
         task = asyncio.create_task(_runner())
         self._pending_tasks[thread_id] = task

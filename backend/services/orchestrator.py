@@ -1000,7 +1000,7 @@ async def run_turn_stream(
         metrics.route = route
         cp = _checkpointer
         if cp is not None and hasattr(cp, "schedule_flush"):
-            cp.schedule_flush(str(conversation_id))
+            cp.schedule_flush(str(conversation_id), metrics_ref=metrics)
         yield {
             "type": "final",
             "response": final_response,

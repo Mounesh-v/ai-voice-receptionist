@@ -41,6 +41,7 @@ class TurnMetrics:
     intent_llm_used: bool = False
     checkpoint_load_ms: float = 0.0
     checkpoint_save_ms: float = 0.0
+    checkpoint_save_complete_ms: float = 0.0
     redis_ms: float = 0.0
     mongo_ms: float = 0.0
 
@@ -93,6 +94,7 @@ class TurnMetrics:
             "intent_llm_used": self.intent_llm_used,
             "checkpoint_load_ms": round(self.checkpoint_load_ms, 2),
             "checkpoint_save_ms": round(self.checkpoint_save_ms, 2),
+            "checkpoint_save_complete_ms": round(self.checkpoint_save_complete_ms, 2),
             "redis_ms": round(self.redis_ms, 2),
             "mongo_ms": round(self.mongo_ms, 2),
             "embedding_ms": round(self.embedding_ms, 2),

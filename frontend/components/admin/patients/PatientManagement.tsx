@@ -21,6 +21,8 @@ import {
 } from "@/components/admin/patients/PatientDialogs";
 import { PatientTable, type PatientSortKey } from "@/components/admin/patients/PatientTable";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
+import { tactilePressProps } from "@/lib/gsap";
 import type {
   Patient,
   PatientFiltersState,
@@ -302,12 +304,13 @@ export function PatientManagement() {
           </p>
         </div>
         <button
-          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90 sm:self-auto"
+          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] sm:self-auto"
           onClick={() => {
             setFormError("");
             setFormState({ mode: "add" });
           }}
           type="button"
+          {...tactilePressProps}
         >
           <UserPlus aria-hidden="true" size={17} />
           Add patient
@@ -334,6 +337,7 @@ export function PatientManagement() {
           const Icon = stat.icon;
           return (
             <article
+              data-motion="card"
               className="flex items-center gap-4 rounded-lg border border-border bg-card p-4 md:p-5"
               key={stat.label}
             >
@@ -342,7 +346,9 @@ export function PatientManagement() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm text-muted">{stat.label}</p>
-                <p className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-primary">{stat.value}</p>
+                <p className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-primary">
+                  <AnimatedCounter value={stat.value} />
+                </p>
                 <p className="mt-0.5 text-xs text-muted">{stat.note}</p>
               </div>
             </article>

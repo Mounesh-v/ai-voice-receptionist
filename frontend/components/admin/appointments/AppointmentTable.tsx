@@ -1,3 +1,6 @@
+"use client";
+
+import { useRef } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -6,6 +9,7 @@ import {
   Eye,
   Pencil,
 } from "lucide-react";
+import { useTableRowStagger } from "@/components/ui/MotionPrimitives";
 import type { Appointment, AppointmentStatus } from "@/types/appointment";
 
 export type AppointmentSortOrder = "asc" | "desc";
@@ -67,9 +71,11 @@ export function AppointmentTable({
 }: AppointmentTableProps) {
   const firstItem = totalAppointments === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const lastItem = Math.min(currentPage * pageSize, totalAppointments);
+  const tableContainerRef = useRef<HTMLElement>(null);
+  useTableRowStagger(tableContainerRef, appointments.length);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+    <section ref={tableContainerRef} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
         <div>
           <h2 className="text-base font-semibold text-text">

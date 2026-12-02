@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
+import { useTableRowStagger } from "@/components/ui/MotionPrimitives";
 import type { CallRecord, CallSortKey, SortOrder } from "@/types/call";
 
 type CallHistoryTableProps = {
@@ -32,6 +34,8 @@ export function CallHistoryTable({
 }: CallHistoryTableProps) {
   const firstItem = totalCalls === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const lastItem = Math.min(currentPage * pageSize, totalCalls);
+  const tableRef = useRef<HTMLDivElement>(null);
+  useTableRowStagger(tableRef, calls.length);
 
   return (
     <section
@@ -50,7 +54,7 @@ export function CallHistoryTable({
 
       {calls.length > 0 ? (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div ref={tableRef} className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1120px] text-left text-xs">
               <thead className="bg-[#EEF1EC] text-muted">
                 <tr>

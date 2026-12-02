@@ -1,3 +1,6 @@
+"use client";
+
+import { useRef } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -6,6 +9,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { useTableRowStagger } from "@/components/ui/MotionPrimitives";
 import { PatientAvatar } from "@/components/admin/patients/PatientDialogs";
 import type { Patient } from "@/types/patient";
 
@@ -70,6 +74,8 @@ export function PatientTable({
 }: PatientTableProps) {
   const firstItem = totalPatients === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const lastItem = Math.min(currentPage * pageSize, totalPatients);
+  const tableRef = useRef<HTMLDivElement>(null);
+  useTableRowStagger(tableRef, patients.length);
 
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -83,7 +89,7 @@ export function PatientTable({
       </div>
       {patients.length > 0 ? (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div ref={tableRef} className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[980px] border-collapse text-left text-sm">
               <thead>
                 <tr className="bg-[#EEF1EC] text-xs font-medium text-muted">

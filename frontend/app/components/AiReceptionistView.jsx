@@ -17,6 +17,7 @@ import { apiRequest } from "../../lib/api";
 // frontend/app/components/micPcmStream.js ("@/" maps to the frontend root).
 import { startPcmStream } from "@/app/components/micPcmStream";
 import { VAD_CONFIG } from "@/app/components/vadConfig";
+import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
 
@@ -792,8 +793,136 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   const languageLocked =
     isSessionActive || connectionStatus === "Connecting...";
 
+  const voiceScopeRef = useRef(null);
+  const pulseRingRef = useRef(null);
+  const waveformRef = useRef(null);
+  const transcriptRef = useRef(null);
+  const samplePromptsRef = useRef(null);
+  const prevMsgCountRef = useRef(messages.length);
+
+  // Breathing pulse ring around mic CTA
+  useGSAP(
+    () => {
+      const ring = pulseRingRef.current;
+      if (!ring) return;
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(
+          ring,
+          { scale: 1, opacity: 0.45 },
+          {
+            scale: 1.18,
+            opacity: 0,
+            duration: 1.6,
+            repeat: -1,
+            ease: "power2.inOut",
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: voiceScopeRef, dependencies: [isSessionActive, assistantState] },
+  );
+
+  // Live audio waveform bars tied to active/listening/speaking state
+  useGSAP(
+    () => {
+      const container = waveformRef.current;
+      if (!container) return;
+      const bars = container.querySelectorAll("[data-wave-bar]");
+      if (!bars.length) return;
+
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        if (!isSessionActive) {
+          gsap.to(bars, {
+            scaleY: 0.25,
+            duration: 0.25,
+            ease: "power2.out",
+            overwrite: "auto",
+          });
+          return;
+        }
+        const isSpeaking = assistantState === "speaking";
+        gsap.fromTo(
+          bars,
+          { scaleY: 0.3 },
+          {
+            scaleY: isSpeaking ? 1 : 0.72,
+            duration: isSpeaking ? 0.35 : 0.55,
+            repeat: -1,
+            yoyo: true,
+            ease: "sine.inOut",
+            stagger: { each: 0.05, from: "center", repeat: -1, yoyo: true },
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: waveformRef, dependencies: [isSessionActive, assistantState] },
+  );
+
+  // Stagger sample request pills on mount
+  useGSAP(
+    () => {
+      const container = samplePromptsRef.current;
+      if (!container) return;
+      const pills = container.querySelectorAll("[data-sample-pill]");
+      if (!pills.length) return;
+
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(
+          pills,
+          { opacity: 0, y: 8 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.35,
+            stagger: 0.06,
+            ease: "power3.out",
+            clearProps: "transform",
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: samplePromptsRef },
+  );
+
+  // Animate newly arriving conversation transcript bubbles
+  useGSAP(
+    () => {
+      const container = transcriptRef.current;
+      if (!container) return;
+      const bubbles = container.querySelectorAll("[data-chat-bubble]");
+      const prev = prevMsgCountRef.current;
+      prevMsgCountRef.current = messages.length;
+      if (messages.length <= prev || !bubbles.length) return;
+
+      const newBubbles = Array.from(bubbles).slice(prev);
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(
+          newBubbles,
+          { opacity: 0, y: 10 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.3,
+            stagger: 0.04,
+            ease: "power3.out",
+            clearProps: "transform",
+          },
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope: transcriptRef, dependencies: [messages.length] },
+  );
+
   return (
-    <div className="space-y-6">
+    <div ref={voiceScopeRef} className="space-y-6">
       {/* Header Bar */}
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-6 sm:flex-row sm:items-center">
         <div>
@@ -863,22 +992,24 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
           {/* Acoustic Indicator & Primary Mic Control */}
           <div className="my-6 flex w-full flex-col items-center">
-            <div className="flex h-12 w-full items-center justify-center gap-1.5 px-4" aria-hidden="true">
+            <div
+              ref={waveformRef}
+              className="flex h-12 w-full items-center justify-center gap-1.5 px-4"
+              aria-hidden="true"
+            >
               {[36, 58, 82, 48, 92, 64, 100, 72, 52, 86, 68, 44].map((height, idx) => (
                 <div
                   key={idx}
-                  className={`w-1 rounded-full transition-colors duration-200 ${
+                  data-wave-bar
+                  className={`w-1 origin-bottom rounded-full transition-colors duration-200 ${
                     isSessionActive
                       ? assistantState === "speaking"
-                        ? "bg-[#D97736] mic-bar"
+                        ? "bg-[#D97736]"
                         : "bg-[#2A7B67]"
                       : "bg-[#E2E7E1]"
                   }`}
                   style={{
-                    height: isSessionActive
-                      ? `${Math.max(16, height * (assistantState ? 0.9 : 0.55))}%`
-                      : "16%",
-                    animationDelay: assistantState === "speaking" ? `${idx * 65}ms` : undefined,
+                    height: `${height}%`,
                   }}
                 />
               ))}
@@ -890,15 +1021,19 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
             {/* Circular Mic Button */}
             <div className="relative mt-5 flex items-center justify-center">
-              {isSessionActive && !assistantState && (
-                <span
-                  aria-hidden="true"
-                  className="mic-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-[#D97736]/60"
-                />
-              )}
+              <span
+                ref={pulseRingRef}
+                aria-hidden="true"
+                className={`pointer-events-none absolute h-20 w-20 rounded-full border-2 ${
+                  isSessionActive
+                    ? "border-[#D97736]"
+                    : "border-[#2A7B67]"
+                }`}
+              />
               <button
                 type="button"
                 onClick={isSessionActive ? endSession : startSession}
+                {...tactilePressProps}
                 aria-label={isSessionActive ? "Stop voice session" : "Start voice session"}
                 className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67] focus-visible:ring-offset-2 active:scale-[0.98] ${
                   isSessionActive
@@ -958,7 +1093,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             <p className="text-xs font-medium text-muted">
               Sample requests
             </p>
-            <div className="mt-2 space-y-1.5">
+            <div ref={samplePromptsRef} className="mt-2 space-y-1.5">
               {[
                 "I want to book an appointment with a Cardiologist.",
                 "Who are the general physicians available on Monday?",
@@ -967,7 +1102,16 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 <button
                   key={i}
                   type="button"
+                  data-sample-pill
                   onClick={() => setTextInput(query)}
+                  onPointerEnter={(e) => {
+                    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                      gsap.to(e.currentTarget, { y: -2, duration: 0.2, ease: "power2.out" });
+                    }
+                  }}
+                  onPointerLeave={(e) => {
+                    gsap.to(e.currentTarget, { y: 0, duration: 0.2, ease: "power2.out", clearProps: "transform" });
+                  }}
                   className="w-full rounded-lg border border-transparent bg-[#F7F8F5] px-3 py-2 text-left text-xs text-[#3D4B45] transition-colors hover:border-[#E2E7E1] hover:bg-[#EEF1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
                 >
                   {query}
@@ -997,12 +1141,13 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
           </div>
 
           {/* Messages Stream */}
-          <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" aria-live="polite">
+          <div ref={transcriptRef} className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" aria-live="polite">
             {messages.map((msg) => {
               const isAi = msg.sender === "ai";
               return (
                 <div
                   key={msg.id}
+                  data-chat-bubble
                   className={`flex items-start gap-3 ${
                     isAi ? "justify-start" : "flex-row-reverse"
                   }`}

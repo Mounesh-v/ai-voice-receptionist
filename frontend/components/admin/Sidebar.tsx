@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
+import { gsap, useGSAP } from "@/lib/gsap";
 import {
   BookOpen,
   CalendarDays,
@@ -52,6 +54,35 @@ export function Sidebar({
   const showLabels = isMobile || !isCollapsed;
   const mainItems = navigationItems.filter((item) => item.key !== "logout");
   const logoutItem = navigationItems.find((item) => item.key === "logout");
+  const asideRef = useRef<HTMLElement>(null);
+
+  useGSAP(
+    () => {
+      if (isMobile || !asideRef.current) return;
+      const targetWidth = isCollapsed ? 76 : 256;
+      const labels = asideRef.current.querySelectorAll("[data-sidebar-label]");
+
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.to(asideRef.current, {
+          width: targetWidth,
+          duration: 0.28,
+          ease: "power2.inOut",
+          overwrite: "auto",
+        });
+        if (!isCollapsed && labels.length) {
+          gsap.fromTo(
+            labels,
+            { opacity: 0 },
+            { opacity: 1, duration: 0.22, delay: 0.08, ease: "power2.out" },
+          );
+        }
+      });
+
+      return () => mm.revert();
+    },
+    { scope: asideRef, dependencies: [isCollapsed, isMobile] },
+  );
 
   const handleLogout = async () => {
     await logout();
@@ -78,7 +109,7 @@ export function Sidebar({
           type="button"
         >
           <Icon aria-hidden="true" className="shrink-0" size={18} strokeWidth={1.5} />
-          <span className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
+          <span data-sidebar-label className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
         </button>
       );
     }
@@ -97,13 +128,14 @@ export function Sidebar({
         title={showLabels ? undefined : item.label}
       >
         <Icon aria-hidden="true" className="shrink-0" size={18} strokeWidth={1.5} />
-        <span className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
+        <span data-sidebar-label className={showLabels ? "truncate" : "sr-only"}>{item.label}</span>
       </Link>
     );
   };
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Hospital administration"
       className={`flex h-full flex-col bg-[#1C352D] text-white ${
         isMobile ? "w-full" : isCollapsed ? "w-[76px]" : "w-64"

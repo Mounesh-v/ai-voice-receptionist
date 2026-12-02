@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Camera, CheckCircle } from "lucide-react";
 import { FormSkeleton } from "../../components/ui/Skeleton";
+import { tactilePressProps } from "../../lib/gsap";
 
 export default function ProfileView({ user, isLoading = false }) {
   const [name, setName] = useState(user?.name || "Patient");
@@ -117,7 +118,8 @@ export default function ProfileView({ user, isLoading = false }) {
           <div className="flex justify-end">
             <button
               type="submit"
-              className="h-10 rounded-lg bg-accent px-5 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              {...tactilePressProps}
+              className="h-10 rounded-lg bg-[#2A7B67] px-5 text-sm font-medium text-white transition-colors hover:bg-[#216353] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               Save changes
             </button>

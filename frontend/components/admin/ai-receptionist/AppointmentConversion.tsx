@@ -1,4 +1,5 @@
 import { CalendarCheck2, TrendingUp } from "lucide-react";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 
 export function AppointmentConversion({
   conversionPercent,
@@ -27,7 +28,7 @@ export function AppointmentConversion({
       </div>
       <div className="mt-5 flex items-end gap-2">
         <p className="font-heading text-3xl font-semibold tabular-nums text-primary">
-          {conversionPercent.toFixed(1)}%
+          <AnimatedCounter value={Number(conversionPercent.toFixed(1))} decimals={1} suffix="%" />
         </p>
         <p className="pb-1 text-xs text-muted">{bookings.toLocaleString()} bookings</p>
       </div>

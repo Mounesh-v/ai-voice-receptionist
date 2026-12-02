@@ -5,6 +5,7 @@ import {
   UsersRound,
   TrendingUp,
 } from "lucide-react";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 
 export type ReportStatsSummary = {
   totalAppointments: number;
@@ -71,7 +72,7 @@ export function ReportStats({
             </div>
             <p className="mt-4 text-xs font-medium text-muted">{stat.label}</p>
             <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-primary">
-              {stat.value}
+              <AnimatedCounter value={stat.value} />
             </p>
             <p className="mt-1 text-[11px] text-muted">{stat.comparison}</p>
           </article>

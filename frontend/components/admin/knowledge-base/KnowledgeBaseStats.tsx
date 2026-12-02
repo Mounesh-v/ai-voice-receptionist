@@ -5,6 +5,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import type { KnowledgeDocument } from "@/types/document";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 
 export function getKnowledgeBaseCounts(documents: KnowledgeDocument[]) {
   const statusCounts = documents.reduce(
@@ -69,6 +70,7 @@ export function KnowledgeBaseStats({
         const Icon = stat.icon;
         return (
           <article
+            data-motion="card"
             className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 md:p-5"
             key={stat.label}
           >
@@ -78,7 +80,7 @@ export function KnowledgeBaseStats({
             <div className="min-w-0">
               <p className="text-sm text-muted">{stat.label}</p>
               <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-primary">
-                {stat.value}
+                <AnimatedCounter value={stat.value} />
               </p>
               <p className="mt-1 text-xs text-muted">{stat.note}</p>
             </div>

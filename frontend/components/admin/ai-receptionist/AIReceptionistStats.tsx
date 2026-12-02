@@ -6,6 +6,7 @@ import {
   PhoneCall,
   PhoneMissed,
 } from "lucide-react";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 
 export type AIStatsSummary = {
   totalCalls: number;
@@ -76,6 +77,7 @@ export function AIReceptionistStats({
         const Icon = stat.icon;
         return (
           <article
+            data-motion="card"
             className="flex items-start gap-3 rounded-lg border border-border bg-card p-4"
             key={stat.label}
           >
@@ -87,7 +89,7 @@ export function AIReceptionistStats({
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">{stat.label}</p>
               <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-primary">
-                {stat.value}
+                <AnimatedCounter value={stat.value} />
               </p>
               <p className="mt-1 flex items-center gap-1 text-[11px] text-muted">
                 <Activity aria-hidden="true" className="shrink-0 text-secondary" size={13} />

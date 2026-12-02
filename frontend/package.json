@@ -9,7 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@gsap/react": "^2.1.2",
     "@ricky0123/vad-web": "^0.0.31",
+    "gsap": "^3.15.1",
     "lucide-react": "^1.79.0",
     "next": "16.3.5",
     "onnxruntime-web": "^1.31.1",

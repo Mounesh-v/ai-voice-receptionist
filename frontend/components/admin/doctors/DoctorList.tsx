@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   CalendarDays,
   Eye,
@@ -10,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTableRowStagger } from "@/components/ui/MotionPrimitives";
 import type { Doctor, DoctorAvailability } from "@/types/doctor";
 import {
   Avatar,
@@ -39,6 +41,9 @@ export function DoctorList({
   onRemove,
   onAvailabilityChange,
 }: DoctorListProps) {
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  useTableRowStagger(tableWrapRef, view === "table" ? doctors.length : 0);
+
   if (!doctors.length) {
     return (
       <div className="rounded-lg border border-border bg-card px-6 py-14 text-center">
@@ -149,7 +154,7 @@ export function DoctorList({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <div ref={tableWrapRef} className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1050px] text-left">
           <thead className="bg-[#EEF1EC] text-xs font-medium text-muted">

@@ -24,6 +24,7 @@ import {
 } from "@/components/admin/appointments/AppointmentTable";
 import { CancelConfirmationDialog } from "@/components/admin/appointments/CancelConfirmationDialog";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { tactilePressProps } from "@/lib/gsap";
 import type {
   Appointment,
   AppointmentFiltersState,
@@ -301,12 +302,13 @@ export function AppointmentManagement() {
         </div>
 
         <button
-          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-secondary px-4 text-sm font-medium text-white transition-colors hover:bg-secondary/90 sm:self-auto"
+          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] sm:self-auto"
           onClick={() => {
             setFormError("");
             setFormState({ mode: "add" });
           }}
           type="button"
+          {...tactilePressProps}
         >
           <CalendarPlus aria-hidden="true" size={17} />
           Add Appointment

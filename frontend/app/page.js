@@ -13,6 +13,7 @@ import HospitalInfoView from "./components/HospitalInfoView";
 import { Menu } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { DashboardSkeleton } from "../components/ui/Skeleton";
+import { PageReveal } from "../components/ui/MotionPrimitives";
 
 export default function Home() {
   const { user, loading, logout } = useAuth();
@@ -165,7 +166,8 @@ export default function Home() {
 
         {/* Dynamic Page Content */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-y-auto p-5 sm:p-8">
-          {activeTab === "dashboard" && (
+          <PageReveal key={activeTab}>
+            {activeTab === "dashboard" && (
             <DashboardView
               user={user}
               onNavigate={(tab) => setActiveTab(tab)}
@@ -204,9 +206,10 @@ export default function Home() {
 
           {activeTab === "profile" && <ProfileView user={user} />}
 
-          {activeTab === "hospital" && (
-            <HospitalInfoView onNavigateToBook={() => setActiveTab("book")} />
-          )}
+            {activeTab === "hospital" && (
+              <HospitalInfoView onNavigateToBook={() => setActiveTab("book")} />
+            )}
+          </PageReveal>
         </main>
       </div>
     </div>

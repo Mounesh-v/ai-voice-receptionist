@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -11,6 +12,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { useTableRowStagger } from "@/components/ui/MotionPrimitives";
 import { documentStatuses } from "@/data/documents";
 import type {
   DocumentStatus,
@@ -56,6 +58,8 @@ export function DocumentTable({
 }: DocumentTableProps) {
   const firstItem = totalDocuments === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const lastItem = Math.min(currentPage * pageSize, totalDocuments);
+  const tableRef = useRef<HTMLDivElement>(null);
+  useTableRowStagger(tableRef, documents.length);
 
   return (
     <section
@@ -74,7 +78,7 @@ export function DocumentTable({
 
       {documents.length > 0 ? (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div ref={tableRef} className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1050px] text-left text-xs">
               <thead className="bg-[#EEF1EC] text-muted">
                 <tr>

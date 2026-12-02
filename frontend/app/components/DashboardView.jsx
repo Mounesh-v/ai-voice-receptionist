@@ -11,6 +11,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import { DashboardSkeleton } from "../../components/ui/Skeleton";
+import { AnimatedCounter } from "../../components/ui/AnimatedCounter";
+import { tactilePressProps } from "../../lib/gsap";
 
 export default function DashboardView({
   user,
@@ -73,6 +75,7 @@ export default function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate("receptionist")}
+              {...tactilePressProps}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
             >
               <Mic className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
@@ -91,16 +94,16 @@ export default function DashboardView({
 
         {/* Compact Stat Figures */}
         <div className="grid grid-cols-2 gap-3 sm:w-64">
-          <div className="rounded-xl border border-border bg-background p-4">
+          <div data-motion="card" className="rounded-xl border border-border bg-background p-4">
             <p className="text-xs text-muted">Upcoming</p>
             <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-foreground">
-              {upcomingList.length}
+              <AnimatedCounter value={upcomingList.length} />
             </p>
           </div>
-          <div className="rounded-xl border border-border bg-background p-4">
+          <div data-motion="card" className="rounded-xl border border-border bg-background p-4">
             <p className="text-xs text-muted">Past visits</p>
             <p className="mt-1 font-heading text-2xl font-semibold tabular-nums text-foreground">
-              {previousList.length}
+              <AnimatedCounter value={previousList.length} />
             </p>
           </div>
         </div>

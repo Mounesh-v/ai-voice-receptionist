@@ -21,6 +21,8 @@ import { mapDoctor, mapDoctors, type BackendDoctor } from "@/lib/mappers";
 import { doctorDepartments } from "@/data/doctors";
 import { DoctorFormDialog } from "@/components/admin/doctors/DoctorFormDialog";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
+import { tactilePressProps } from "@/lib/gsap";
 import {
   DoctorProfileDialog,
   DoctorScheduleDialog,
@@ -386,6 +388,7 @@ export function DoctorManagement() {
           className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-md bg-[#2A7B67] px-4 text-sm font-medium text-white transition-colors hover:bg-[#216353] sm:self-auto"
           onClick={openAddForm}
           type="button"
+          {...tactilePressProps}
         >
           <Plus aria-hidden="true" size={18} />
           Add doctor
@@ -422,6 +425,7 @@ export function DoctorManagement() {
           const Icon = stat.icon;
           return (
             <article
+              data-motion="card"
               className="flex items-center gap-4 rounded-lg border border-border bg-card p-4 md:p-5"
               key={stat.label}
             >
@@ -431,7 +435,7 @@ export function DoctorManagement() {
               <div className="min-w-0">
                 <p className="text-sm text-muted">{stat.label}</p>
                 <p className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-primary">
-                  {stat.value}
+                  <AnimatedCounter value={stat.value} />
                 </p>
                 <p className="mt-0.5 text-xs text-muted">{stat.note}</p>
               </div>

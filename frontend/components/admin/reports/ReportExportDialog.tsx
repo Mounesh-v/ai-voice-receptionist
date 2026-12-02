@@ -231,7 +231,7 @@ export function ReportExportDialog({
         </div>
 
         {format === "csv" ? (
-          <div className="mt-4 rounded-md border border-border bg-slate-50 p-3">
+          <div className="mt-4 rounded-md border border-border bg-surface-raised/60 p-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs font-semibold text-primary">CSV preview</p>
               <p className="text-[11px] text-muted">

@@ -86,7 +86,7 @@ export function PatientTable({
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[980px] border-collapse text-left text-sm">
               <thead>
-                <tr className="bg-background text-xs font-medium uppercase tracking-wide text-muted">
+                <tr className="bg-surface-raised/60 text-xs font-medium text-muted">
                   <SortableHeader label="Patient ID" sortKey="id" activeKey={sortKey} order={sortOrder} onSort={onSort} />
                   <SortableHeader label="Patient Name" sortKey="name" activeKey={sortKey} order={sortOrder} onSort={onSort} />
                   <SortableHeader label="Age" sortKey="age" activeKey={sortKey} order={sortOrder} onSort={onSort} />
@@ -231,7 +231,7 @@ function StatusSelect({
   patient: Patient;
   onChange: (patient: Patient, status: Patient["status"]) => void;
 }) {
-  const activeClass = patient.status === "Active" ? "text-emerald-700" : "text-slate-600";
+  const activeClass = patient.status === "Active" ? "text-emerald-700" : "text-muted";
   return (
     <select
       aria-label={`Update status for ${patient.name}`}

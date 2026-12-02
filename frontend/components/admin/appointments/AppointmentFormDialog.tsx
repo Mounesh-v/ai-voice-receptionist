@@ -96,12 +96,12 @@ export function AppointmentFormDialog({
       <section
         aria-labelledby="appointment-form-title"
         aria-modal="true"
-        className="relative z-10 my-auto w-full max-w-2xl rounded-lg border border-border bg-card shadow-xl"
+        className="relative z-10 my-auto w-full max-w-2xl rounded-lg border border-border bg-card shadow-sm"
         role="dialog"
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-secondary">
+            <p className="font-mono text-xs font-medium text-accent">
               {appointment ? appointment.id : "New appointment"}
             </p>
             <h2

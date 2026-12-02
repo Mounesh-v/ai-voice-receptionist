@@ -99,7 +99,7 @@ export function PatientAnalytics({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="flex h-[230px] items-center justify-center rounded-md bg-slate-50 text-sm text-muted">
+          <div className="flex h-[230px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
             No patient trends are available for this range.
           </div>
         )}

@@ -76,7 +76,7 @@ export function DocumentTable({
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1050px] text-left text-xs">
-              <thead className="bg-slate-50 text-muted">
+              <thead className="bg-surface-raised/60 text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Document</th>
                   <th className="px-4 py-3 font-medium">Document ID</th>
@@ -107,7 +107,7 @@ export function DocumentTable({
               </thead>
               <tbody className="divide-y divide-border">
                 {documents.map((document) => (
-                  <tr className="text-text transition-colors hover:bg-slate-50/70" key={document.id}>
+                  <tr className="text-text transition-colors hover:bg-surface-raised/40" key={document.id}>
                     <td className="min-w-52 px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         <span className="flex size-8 shrink-0 items-center justify-center rounded bg-rose-50 text-rose-700">
@@ -204,8 +204,8 @@ export function DocumentTable({
         </>
       ) : (
         <div className="flex flex-col items-center px-6 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-slate-100 text-muted">
-            <FileText aria-hidden="true" size={20} />
+          <span className="flex size-11 items-center justify-center rounded-full bg-surface-raised text-muted">
+            <FileText aria-hidden="true" size={20} strokeWidth={1.5} />
           </span>
           <h3 className="mt-3 text-sm font-semibold text-primary">No documents found</h3>
           <p className="mt-1 max-w-sm text-xs leading-5 text-muted">
@@ -264,7 +264,7 @@ function StatusSelect({
     Active: "text-emerald-700",
     Processing: "text-amber-800",
     Failed: "text-rose-700",
-    Draft: "text-slate-600",
+    Draft: "text-muted",
   };
 
   return (
@@ -349,7 +349,7 @@ function IconButton({
 function MobileDetail({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-[10px] uppercase tracking-wide text-muted">{label}</p>
+      <p className="text-[11px] text-muted">{label}</p>
       <p className="mt-0.5 break-words text-xs font-medium text-text">{value}</p>
     </div>
   );

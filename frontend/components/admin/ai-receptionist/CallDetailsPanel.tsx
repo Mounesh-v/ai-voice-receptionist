@@ -51,7 +51,7 @@ export function CallDetailsPanel({
           </button>
         </div>
 
-        <section aria-label="Call information" className="grid gap-3 rounded-md border border-border bg-slate-50 p-4 sm:grid-cols-2">
+        <section aria-label="Call information" className="grid gap-3 rounded-md border border-border bg-surface-raised/60 p-4 sm:grid-cols-2">
           <Detail icon={UserRound} label="Patient" value={`${call.patientName} · ${call.patientId}`} />
           <Detail icon={Phone} label="Phone number" value={call.phone} />
           <Detail icon={CalendarDays} label="Call date" value={formatDate(call.date)} />
@@ -92,8 +92,8 @@ export function CallDetailsPanel({
                     <article
                       className={`max-w-[92%] rounded-lg border px-3.5 py-3 sm:max-w-[82%] ${
                         isAI
-                          ? "border-border bg-slate-50"
-                          : "border-teal-100 bg-teal-50/70"
+                          ? "border-border bg-surface-raised/60"
+                          : "border-accent/20 bg-accent/5"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-5">
@@ -107,7 +107,7 @@ export function CallDetailsPanel({
               })}
             </ol>
           ) : (
-            <p className="rounded-md border border-border bg-slate-50 px-4 py-3 text-xs leading-5 text-muted">
+            <p className="rounded-md border border-border bg-surface-raised/60 px-4 py-3 text-xs leading-5 text-muted">
               No conversation transcript is available for this {call.status.toLowerCase()} call.
             </p>
           )}

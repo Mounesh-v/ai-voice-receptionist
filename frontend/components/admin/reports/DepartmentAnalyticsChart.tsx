@@ -31,7 +31,7 @@ export function DepartmentAnalyticsChart({
           Appointment distribution across hospital departments.
         </p>
       </div>
-      <article className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <article className="rounded-lg border border-border bg-card p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-primary">
@@ -39,7 +39,7 @@ export function DepartmentAnalyticsChart({
             </h3>
             <p className="mt-1 text-xs text-muted">{rangeLabel}</p>
           </div>
-          <span className="rounded-md border border-border bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-muted">
+          <span className="rounded-md border border-border bg-surface-raised/60 px-2.5 py-1 text-[11px] font-medium text-muted">
             {departments.reduce((sum, item) => sum + item.appointments, 0).toLocaleString()} total
           </span>
         </div>
@@ -96,7 +96,7 @@ export function DepartmentAnalyticsChart({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="flex h-[300px] items-center justify-center rounded-md bg-slate-50 text-sm text-muted">
+          <div className="flex h-[300px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
             No department data is available for this range.
           </div>
         )}

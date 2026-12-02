@@ -47,18 +47,18 @@ export function AppointmentStats({ appointments }: AppointmentStatsProps) {
 
         return (
           <article
-            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            className="rounded-lg border border-border bg-card p-5"
             key={stat.key}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-muted">{stat.label}</p>
-                <p className="mt-2 text-3xl font-semibold tracking-tight text-text">
+                <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">
                   {stat.value}
                 </p>
               </div>
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-secondary/10 text-secondary">
-                <Icon aria-hidden="true" size={21} />
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent/10 text-accent">
+                <Icon aria-hidden="true" size={20} strokeWidth={1.5} />
               </span>
             </div>
             <p className="mt-4 text-xs text-muted">{statDetails[stat.key]}</p>

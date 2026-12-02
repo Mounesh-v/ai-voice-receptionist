@@ -51,7 +51,7 @@ export function DocumentPreview({
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
-          <div className="min-h-72 overflow-hidden rounded-md border border-border bg-slate-100">
+          <div className="min-h-72 overflow-hidden rounded-md border border-border bg-surface-raised">
             {documentRecord.objectUrl ? (
               <iframe
                 className="h-[65vh] min-h-72 w-full bg-white"
@@ -60,8 +60,8 @@ export function DocumentPreview({
               />
             ) : (
               <div className="flex min-h-72 flex-col items-center justify-center px-6 py-12 text-center">
-                <span className="flex size-12 items-center justify-center rounded-full bg-slate-200 text-muted">
-                  <FileWarning aria-hidden="true" size={22} />
+                <span className="flex size-12 items-center justify-center rounded-full bg-card text-muted">
+                  <FileWarning aria-hidden="true" size={22} strokeWidth={1.5} />
                 </span>
                 <h3 className="mt-3 text-sm font-semibold text-primary">Preview unavailable</h3>
                 <p className="mt-1 max-w-sm text-xs leading-5 text-muted">
@@ -70,7 +70,7 @@ export function DocumentPreview({
               </div>
             )}
           </div>
-          <aside aria-label="Document metadata" className="rounded-md border border-border bg-slate-50 p-4">
+          <aside aria-label="Document metadata" className="rounded-md border border-border bg-surface-raised/60 p-4">
             <h3 className="text-xs font-semibold text-primary">Document details</h3>
             <dl className="mt-3 space-y-3">
               <Metadata label="Category" value={documentRecord.category} />

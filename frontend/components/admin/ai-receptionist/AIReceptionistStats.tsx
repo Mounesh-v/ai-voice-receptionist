@@ -76,17 +76,17 @@ export function AIReceptionistStats({
         const Icon = stat.icon;
         return (
           <article
-            className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+            className="flex items-start gap-3 rounded-lg border border-border bg-card p-4"
             key={stat.label}
           >
             <span
               className={`flex size-10 shrink-0 items-center justify-center rounded-md ${stat.tone}`}
             >
-              <Icon aria-hidden="true" size={19} />
+              <Icon aria-hidden="true" size={19} strokeWidth={1.5} />
             </span>
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">{stat.label}</p>
-              <p className="mt-1 text-2xl font-semibold tracking-tight text-primary">
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">
                 {stat.value}
               </p>
               <p className="mt-1 flex items-center gap-1 text-[11px] text-muted">

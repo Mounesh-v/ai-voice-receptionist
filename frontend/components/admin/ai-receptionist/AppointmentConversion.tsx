@@ -26,7 +26,7 @@ export function AppointmentConversion({
         </span>
       </div>
       <div className="mt-5 flex items-end gap-2">
-        <p className="text-3xl font-semibold tracking-tight text-primary">
+        <p className="text-3xl font-semibold tabular-nums text-primary">
           {conversionPercent.toFixed(1)}%
         </p>
         <p className="pb-1 text-xs text-muted">{bookings.toLocaleString()} bookings</p>
@@ -36,7 +36,7 @@ export function AppointmentConversion({
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={conversionPercent}
-        className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"
+        className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised"
         role="progressbar"
       >
         <div

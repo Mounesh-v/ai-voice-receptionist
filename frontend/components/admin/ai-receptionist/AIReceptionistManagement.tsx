@@ -178,8 +178,8 @@ export function AIReceptionistManagement() {
             </span>
           </nav>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-primary">
-              AI Receptionist
+            <h1 className="text-2xl font-semibold text-primary">
+              AI receptionist
             </h1>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${

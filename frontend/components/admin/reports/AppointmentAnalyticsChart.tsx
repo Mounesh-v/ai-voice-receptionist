@@ -37,7 +37,7 @@ export function AppointmentAnalyticsChart({
             Total, completed, pending and cancelled appointments
           </p>
         </div>
-        <span className="rounded-md border border-border bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-muted">
+        <span className="rounded-md border border-border bg-surface-raised/60 px-2.5 py-1 text-[11px] font-medium text-muted">
           {rangeLabel}
         </span>
       </div>
@@ -100,7 +100,7 @@ export function AppointmentAnalyticsChart({
           </ResponsiveContainer>
         </div>
       ) : (
-        <div className="flex h-[290px] items-center justify-center rounded-md bg-slate-50 text-sm text-muted">
+        <div className="flex h-[290px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
           No appointment data is available for this range.
         </div>
       )}

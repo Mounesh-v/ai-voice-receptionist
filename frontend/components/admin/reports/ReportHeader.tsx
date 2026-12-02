@@ -32,8 +32,8 @@ export function ReportHeader({
             Reports &amp; Analytics
           </span>
         </nav>
-        <h1 className="text-2xl font-semibold tracking-tight text-primary">
-          Reports &amp; Analytics
+        <h1 className="text-2xl font-semibold text-primary">
+          Reports &amp; analytics
         </h1>
         <p className="mt-1 text-sm text-muted">
           Monitor hospital performance and operational statistics.

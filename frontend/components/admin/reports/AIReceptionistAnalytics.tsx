@@ -61,7 +61,7 @@ export function AIReceptionistAnalytics({
       value: summary.callsHandled.toLocaleString(),
       icon: PhoneCall,
       color: "text-primary",
-      background: "bg-slate-100",
+      background: "bg-surface-raised",
     },
     {
       label: "Successful calls",
@@ -176,13 +176,13 @@ export function AIReceptionistAnalytics({
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="flex h-[270px] items-center justify-center rounded-md bg-slate-50 text-sm text-muted">
+            <div className="flex h-[270px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
               No call trends are available for this range.
             </div>
           )}
         </article>
 
-        <article className="min-w-0 rounded-lg border border-border bg-card p-5 shadow-sm">
+        <article className="min-w-0 rounded-lg border border-border bg-card p-5">
           <div className="mb-3">
             <h3 className="text-sm font-semibold text-primary">Call outcomes</h3>
             <p className="mt-1 text-xs text-muted">Distribution · {rangeLabel.toLowerCase()}</p>
@@ -237,7 +237,7 @@ export function AIReceptionistAnalytics({
               </ul>
             </div>
           ) : (
-            <div className="flex h-[270px] items-center justify-center rounded-md bg-slate-50 text-sm text-muted">
+            <div className="flex h-[270px] items-center justify-center rounded-md bg-surface-raised/60 text-sm text-muted">
               No outcome data is available for this range.
             </div>
           )}

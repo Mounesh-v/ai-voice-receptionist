@@ -21,12 +21,12 @@ export function AppointmentDetailsDialog({
       <section
         aria-labelledby="appointment-details-title"
         aria-modal="true"
-        className="relative z-10 my-auto w-full max-w-xl rounded-lg border border-border bg-card p-6 shadow-xl"
+        className="relative z-10 my-auto w-full max-w-xl rounded-lg border border-border bg-card p-6 shadow-sm"
         role="dialog"
       >
         <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            <p className="font-mono text-xs font-medium text-muted">
               {appointment.id}
             </p>
             <h2

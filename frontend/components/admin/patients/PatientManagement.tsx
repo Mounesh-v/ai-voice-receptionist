@@ -293,8 +293,8 @@ export function PatientManagement() {
               Patients
             </span>
           </nav>
-          <h1 className="text-2xl font-semibold tracking-tight text-primary">
-            Patient Management
+          <h1 className="text-2xl font-semibold text-primary">
+            Patient management
           </h1>
           <p className="mt-1 text-sm text-muted">
             Manage patient records and appointment information.
@@ -332,15 +332,15 @@ export function PatientManagement() {
           const Icon = stat.icon;
           return (
             <article
-              className="flex items-center gap-4 rounded-lg border border-border bg-card p-4 shadow-sm md:p-5"
+              className="flex items-center gap-4 rounded-lg border border-border bg-card p-4 md:p-5"
               key={stat.label}
             >
-              <span className={`flex size-11 shrink-0 items-center justify-center rounded-md ${stat.tone}`}>
-                <Icon aria-hidden="true" size={21} />
+              <span className={`flex size-10 shrink-0 items-center justify-center rounded-md ${stat.tone}`}>
+                <Icon aria-hidden="true" size={20} strokeWidth={1.5} />
               </span>
               <div className="min-w-0">
                 <p className="text-sm text-muted">{stat.label}</p>
-                <p className="mt-0.5 text-2xl font-semibold tracking-tight text-primary">{stat.value}</p>
+                <p className="mt-0.5 text-2xl font-semibold tabular-nums text-primary">{stat.value}</p>
                 <p className="mt-0.5 text-xs text-muted">{stat.note}</p>
               </div>
             </article>
@@ -350,7 +350,7 @@ export function PatientManagement() {
 
       <section
         aria-label="Filter patients"
-        className="rounded-lg border border-border bg-card p-4 shadow-sm md:p-5"
+        className="rounded-lg border border-border bg-card p-4 md:p-5"
       >
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(210px,2fr)_1fr_1fr_1fr_1fr_1fr_1fr_auto]">
           <label>

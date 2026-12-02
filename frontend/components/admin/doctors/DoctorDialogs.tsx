@@ -28,7 +28,7 @@ export function DoctorProfileDialog({
       <div className="flex items-start gap-4">
         <Avatar doctor={doctor} size="large" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium uppercase tracking-wide text-secondary">
+          <p className="font-mono text-xs font-medium text-accent">
             {doctor.id}
           </p>
           <h3 className="mt-1 text-xl font-semibold text-primary">
@@ -349,7 +349,7 @@ export function AvailabilityBadge({
       ? "bg-emerald-50 text-emerald-700"
       : value === "On Leave"
         ? "bg-amber-50 text-amber-700"
-        : "bg-slate-100 text-slate-600";
+        : "bg-surface-raised text-muted";
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${color} ${className}`}

@@ -238,7 +238,7 @@ export function SettingsManagement() {
             Settings
           </span>
         </nav>
-        <h1 className="text-2xl font-semibold tracking-tight text-primary">
+        <h1 className="text-2xl font-semibold text-primary">
           Settings
         </h1>
         <p className="mt-1 text-sm text-muted">
@@ -249,13 +249,13 @@ export function SettingsManagement() {
       <div className="grid items-start gap-5 lg:grid-cols-[190px_minmax(0,1fr)]">
         <nav
           aria-label="Settings sections"
-          className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-2 shadow-sm sm:grid-cols-3 lg:sticky lg:top-6 lg:flex lg:flex-col"
+          className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-2 sm:grid-cols-3 lg:sticky lg:top-6 lg:flex lg:flex-col"
         >
           {settingsNavigation.map((item) => {
             const Icon = item.icon;
             return (
               <a
-                className="flex min-h-10 items-center gap-2 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-slate-50 hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-secondary"
+                className="flex min-h-10 items-center gap-2 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-raised hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                 href={`#${item.id}`}
                 key={item.id}
               >

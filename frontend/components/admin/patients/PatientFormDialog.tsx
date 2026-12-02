@@ -124,12 +124,12 @@ export function PatientFormDialog({
       <section
         aria-labelledby="patient-form-title"
         aria-modal="true"
-        className="relative z-10 my-auto max-h-[calc(100vh-2rem)] w-full max-w-3xl overflow-y-auto rounded-lg border border-border bg-card shadow-xl"
+        className="relative z-10 my-auto max-h-[calc(100vh-2rem)] w-full max-w-3xl overflow-y-auto rounded-lg border border-border bg-card shadow-sm"
         role="dialog"
       >
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-card px-6 py-5">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-secondary">
+            <p className="font-mono text-xs font-medium text-accent">
               {patient ? patient.id : "New patient"}
             </p>
             <h2 className="mt-1 text-xl font-semibold text-primary" id="patient-form-title">

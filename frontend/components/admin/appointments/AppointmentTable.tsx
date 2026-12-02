@@ -85,7 +85,7 @@ export function AppointmentTable({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1160px] border-collapse text-left text-sm">
           <thead>
-            <tr className="bg-background text-xs font-medium uppercase tracking-wide text-muted">
+            <tr className="bg-surface-raised/60 text-xs font-medium text-muted">
               <th className="px-4 py-3">Appointment ID</th>
               <th className="px-4 py-3">Patient name</th>
               <th className="px-4 py-3">Doctor name</th>

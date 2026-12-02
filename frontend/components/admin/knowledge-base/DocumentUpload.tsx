@@ -98,8 +98,8 @@ export function DocumentUpload({
       <div
         className={`rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors sm:px-6 ${
           isDragging
-            ? "border-secondary bg-teal-50/60"
-            : "border-border bg-slate-50/70"
+            ? "border-accent bg-accent/5"
+            : "border-border bg-surface-raised/60"
         } ${uploading ? "pointer-events-none opacity-70" : ""}`}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -217,7 +217,7 @@ export function DocumentUpload({
             aria-valuemax={100}
             aria-valuemin={0}
             aria-valuenow={progress}
-            className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"
+            className="mt-2 h-2 overflow-hidden rounded-full bg-surface-raised"
             role="progressbar"
           >
             <div

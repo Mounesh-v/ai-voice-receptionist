@@ -93,9 +93,9 @@ export function DoctorPerformanceTable({
         </label>
       </div>
 
-      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card shadow-sm md:block">
+      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card md:block">
         <table className="w-full min-w-[820px] border-collapse text-left">
-          <thead className="bg-slate-50">
+          <thead className="bg-surface-raised/60">
             <tr>
               {columns.map((column) => (
                 <th
@@ -106,7 +106,7 @@ export function DoctorPerformanceTable({
                         : "descending"
                       : "none"
                   }
-                  className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-muted"
+                  className="border-b border-border px-4 py-3 text-xs font-medium text-muted"
                   key={column.key}
                   scope="col"
                 >
@@ -125,7 +125,7 @@ export function DoctorPerformanceTable({
           </thead>
           <tbody className="divide-y divide-border">
             {doctors.map((doctor) => (
-              <tr className="transition-colors hover:bg-slate-50/70" key={doctor.id}>
+              <tr className="transition-colors hover:bg-surface-raised/40" key={doctor.id}>
                 <td className="px-4 py-3.5 text-xs font-medium text-primary">
                   {doctor.name}
                 </td>
@@ -198,7 +198,7 @@ function DoctorMetric({
 
 function EmptyDoctors() {
   return (
-    <div className="rounded-md bg-slate-50 px-4 py-10 text-center">
+    <div className="rounded-md bg-surface-raised/60 px-4 py-10 text-center">
       <p className="text-sm font-medium text-primary">No doctors found</p>
       <p className="mt-1 text-xs text-muted">
         Choose another department to see performance records.

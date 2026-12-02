@@ -57,20 +57,20 @@ export function ReportStats({
         const Icon = stat.icon;
         return (
           <article
-            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            className="rounded-lg border border-border bg-card p-5"
             key={stat.label}
           >
             <div className="flex items-start justify-between gap-3">
-              <span className="flex size-10 items-center justify-center rounded-md bg-slate-50 text-secondary">
-                <Icon aria-hidden="true" size={19} />
+              <span className="flex size-10 items-center justify-center rounded-md bg-accent/10 text-accent">
+                <Icon aria-hidden="true" size={19} strokeWidth={1.5} />
               </span>
               <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                <TrendingUp aria-hidden="true" size={14} />
+                <TrendingUp aria-hidden="true" size={14} strokeWidth={1.5} />
                 {stat.change}
               </span>
             </div>
             <p className="mt-4 text-xs font-medium text-muted">{stat.label}</p>
-            <p className="mt-1 text-2xl font-semibold tracking-tight text-primary">
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">
               {stat.value}
             </p>
             <p className="mt-1 text-[11px] text-muted">{stat.comparison}</p>

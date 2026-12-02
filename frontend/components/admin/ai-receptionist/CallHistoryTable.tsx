@@ -52,7 +52,7 @@ export function CallHistoryTable({
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1120px] text-left text-xs">
-              <thead className="bg-slate-50 text-muted">
+              <thead className="bg-surface-raised/60 text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Call ID</th>
                   <th className="px-4 py-3 font-medium">
@@ -92,7 +92,7 @@ export function CallHistoryTable({
               </thead>
               <tbody className="divide-y divide-border">
                 {calls.map((call) => (
-                  <tr className="text-text transition-colors hover:bg-slate-50/70" key={call.id}>
+                  <tr className="text-text transition-colors hover:bg-surface-raised/40" key={call.id}>
                     <td className="whitespace-nowrap px-4 py-3 font-medium text-secondary">{call.id}</td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <p className="font-medium text-primary">{call.patientName}</p>
@@ -169,8 +169,8 @@ export function CallHistoryTable({
         </>
       ) : (
         <div className="flex flex-col items-center px-6 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-slate-100 text-muted">
-            <Eye aria-hidden="true" size={20} />
+          <span className="flex size-11 items-center justify-center rounded-full bg-surface-raised text-muted">
+            <Eye aria-hidden="true" size={20} strokeWidth={1.5} />
           </span>
           <h3 className="mt-3 text-sm font-semibold text-primary">No calls found</h3>
           <p className="mt-1 max-w-sm text-xs leading-5 text-muted">
@@ -243,7 +243,7 @@ function StatusBadge({ status }: { status: CallRecord["status"] }) {
     Completed: "bg-emerald-50 text-emerald-700",
     Missed: "bg-rose-50 text-rose-700",
     Transferred: "bg-amber-50 text-amber-800",
-    Failed: "bg-slate-100 text-slate-700",
+    Failed: "bg-surface-raised text-muted",
   };
 
   return (
@@ -256,7 +256,7 @@ function StatusBadge({ status }: { status: CallRecord["status"] }) {
 function MobileDetail({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-[10px] uppercase tracking-wide text-muted">{label}</p>
+      <p className="text-[11px] text-muted">{label}</p>
       <p className="mt-0.5 break-words text-xs font-medium text-text">{value}</p>
     </div>
   );

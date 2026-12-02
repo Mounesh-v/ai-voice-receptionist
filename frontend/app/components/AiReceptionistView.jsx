@@ -391,7 +391,9 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             try {
               const { MicVAD } = await import("@ricky0123/vad-web");
               const vad = await MicVAD.new({
+                audioContext: sharedAudioCtx,
                 getStream: async () => stream,
+                pauseStream: async () => {},
                 baseAssetPath: "/vad/",
                 onnxWASMBasePath: "/vad/",
                 positiveSpeechThreshold: VAD_CONFIG.positiveSpeechThreshold,
@@ -400,6 +402,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 redemptionFrames: VAD_CONFIG.redemptionFrames,
                 preSpeechPadFrames: VAD_CONFIG.preSpeechPadFrames,
                 onSpeechStart: () => {
+                  console.info("[VAD] speech_start");
                   vadSpeakingRef.current = true;
                   if (bargeInTimerRef.current) {
                     clearTimeout(bargeInTimerRef.current);
@@ -450,6 +453,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                   }
                 },
                 onSpeechEnd: () => {
+                  console.info("[VAD] speech_end");
                   vadSpeakingRef.current = false;
                   if (bargeInTimerRef.current) {
                     clearTimeout(bargeInTimerRef.current);
@@ -467,9 +471,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 },
               });
               if (isCurrentSocket(socket)) {
-                vad.start();
+                await vad.start();
                 vadRef.current = vad;
                 vadActiveRef.current = true;
+                console.info("[VAD] Silero VAD started on shared AudioContext");
               } else {
                 vad.destroy();
               }

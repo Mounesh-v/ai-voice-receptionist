@@ -5,11 +5,11 @@
 export const VAD_CONFIG = {
   enableClientVad: true,
   // Probability threshold (0..1) above which a 32ms frame is considered speech.
-  positiveSpeechThreshold: 0.55,
+  positiveSpeechThreshold: 0.45,
   // Probability threshold (0..1) below which a frame is considered non-speech.
-  negativeSpeechThreshold: 0.38,
+  negativeSpeechThreshold: 0.30,
   // Minimum consecutive speech frames to reject clicks/short noise.
-  minSpeechFrames: 3,
+  minSpeechFrames: 2,
   // Silence frames (~32ms each) before firing speech_end (~384ms).
   redemptionFrames: 12,
   // Audio frames prepended before speech_start (~192ms) so first syllable isn't clipped.

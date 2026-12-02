@@ -288,6 +288,11 @@ async def voice(websocket: WebSocket):
                     raise
                 except Exception as stt_err:
                     print(f"[STT] stream ended ({type(stt_err).__name__}): {stt_err!r}")
+                    with contextlib.suppress(Exception):
+                        await send_json({
+                            "type": "error",
+                            "message": f"Speech recognition unavailable: {stt_err}",
+                        })
                     # Wait until WebSocket disconnects so text_input turns are not aborted mid-graph.
                     while True:
                         await asyncio.sleep(60)

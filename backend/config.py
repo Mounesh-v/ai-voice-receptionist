@@ -52,6 +52,17 @@ SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
 SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "ishita")
 
+# Voice Provider Selection ("sarvam" | "google")
+STT_PROVIDER = os.getenv("STT_PROVIDER", "sarvam").strip().lower() or "sarvam"
+TTS_PROVIDER = os.getenv("TTS_PROVIDER", "sarvam").strip().lower() or "sarvam"
+
+# Google Cloud Speech-to-Text & Text-to-Speech
+GOOGLE_APPLICATION_CREDENTIALS = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+GOOGLE_STT_LOCATION = os.getenv("GOOGLE_STT_LOCATION", "asia-south1").strip() or "asia-south1"
+GOOGLE_STT_MODEL = os.getenv("GOOGLE_STT_MODEL", "chirp_2").strip() or "chirp_2"
+GOOGLE_TTS_VOICE_TIER = os.getenv("GOOGLE_TTS_VOICE_TIER", "Chirp3-HD").strip() or "Chirp3-HD"
+
 
 def _env_flag(name: str, default: bool) -> bool:
     raw = os.getenv(name)

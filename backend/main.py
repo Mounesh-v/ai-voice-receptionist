@@ -108,7 +108,7 @@ async def lifespan(app: FastAPI):
                 warm_pre_synth_prompts,
             )
             from services.orchestrator import SOCIAL_REPLIES
-            from services.text_to_speech import StreamingSpeech, warm_fixed_phrases
+            from services.text_to_speech import create_tts_client, warm_fixed_phrases
 
             phrases: dict[str, list[str]] = {
                 "en-IN": [
@@ -123,7 +123,7 @@ async def lifespan(app: FastAPI):
                 for lang_code, lines in kind_map.items():
                     phrases.setdefault(lang_code, []).extend(lines)
             await warm_fixed_phrases(phrases)
-            await warm_pre_synth_prompts(StreamingSpeech())
+            await warm_pre_synth_prompts(create_tts_client())
         except Exception as error:
             print("TTS phrase warmup skipped:", repr(error))
 

@@ -442,6 +442,7 @@ async def voice(websocket: WebSocket):
                             final_answer_holder[0] = ev.get("response") or "".join(generated_parts)
                             tail = buf.flush()
                             if tail:
+                                state["handoff_at"] = state.get("handoff_at") or time.perf_counter()
                                 await text_queue.put((tail, reply_lang_holder[0]))
 
                 async def _tts_worker():
@@ -460,6 +461,8 @@ async def voice(websocket: WebSocket):
 
                             if state["tts_started"] is None:
                                 state["tts_started"] = time.perf_counter()
+                                if state.get("handoff_at") is not None:
+                                    metrics.tool_to_tts_handoff_ms = (state["tts_started"] - state["handoff_at"]) * 1000.0
                             try:
                                 await tts.speak_chunk(
                                     piece,
@@ -490,6 +493,9 @@ async def voice(websocket: WebSocket):
                             state["started_at"] = time.monotonic()
                             audio_playing.set()
                             metrics.ttfa_ms = (now_perf - turn_started) * 1000.0
+                            metrics.end_of_speech_to_first_audio_ms = (
+                                (metrics.stt_ms or 0.0) + metrics.ttfa_ms
+                            )
                             if state["tts_started"] is not None:
                                 metrics.tts_first_audio_ms = (now_perf - state["tts_started"]) * 1000.0
                             print(
@@ -535,6 +541,7 @@ async def voice(websocket: WebSocket):
 
                     answer = final_answer_holder[0] or "".join(generated_parts)
                     reply_language = reply_lang_holder[0]
+                    metrics.text_done_ms = (time.perf_counter() - turn_started) * 1000.0
 
                     print(f"[LATENCY] Orchestration total: {time.perf_counter() - llm_started:.3f}s")
 
@@ -556,6 +563,7 @@ async def voice(websocket: WebSocket):
 
                     await tts_task
                     await sender_task
+                    metrics.last_audio_ms = (time.perf_counter() - turn_started) * 1000.0
 
                     # Never end a turn silently if TTS failed to produce any bytes.
                     if state["bytes"] == 0:

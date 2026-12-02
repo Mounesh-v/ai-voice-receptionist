@@ -72,6 +72,12 @@ class TurnMetrics:
 
     tts_first_audio_ms: Optional[float] = None
     ttfa_ms: Optional[float] = None
+    end_of_speech_to_first_audio_ms: Optional[float] = None
+    text_done_ms: Optional[float] = None
+    last_audio_ms: Optional[float] = None
+    tool_exec_ms: float = 0.0
+    graph_transition_ms: float = 0.0
+    tool_to_tts_handoff_ms: float = 0.0
     total_ms: float = 0.0
 
     route: str = ""
@@ -112,6 +118,12 @@ class TurnMetrics:
             "groq_ratelimit": self.groq_ratelimit,
             "tts_first_audio_ms": _r(self.tts_first_audio_ms),
             "ttfa_ms": _r(self.ttfa_ms),
+            "end_of_speech_to_first_audio_ms": _r(self.end_of_speech_to_first_audio_ms),
+            "text_done_ms": _r(self.text_done_ms),
+            "last_audio_ms": _r(self.last_audio_ms),
+            "tool_exec_ms": round(self.tool_exec_ms, 2),
+            "graph_transition_ms": round(self.graph_transition_ms, 2),
+            "tool_to_tts_handoff_ms": round(self.tool_to_tts_handoff_ms, 2),
             "total_ms": round(self.total_ms, 2),
         }
 

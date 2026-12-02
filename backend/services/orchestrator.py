@@ -362,6 +362,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from services.crud_tools import (
+    detect_crud_sub_intent,
     get_pending_action,
     run_crud_agent_turn,
     try_deterministic_availability,
@@ -612,6 +613,7 @@ async def crud_node(state: TurnState) -> dict:
         answer = await asyncio.to_thread(try_deterministic_availability, transcript, language)
 
     if answer is None:
+        intent_hint = None if pending else detect_crud_sub_intent(transcript)
         answer = await run_crud_agent_turn(
             transcript=transcript,
             user_id=state.get("user_id"),
@@ -621,6 +623,7 @@ async def crud_node(state: TurnState) -> dict:
             conversation_id=conversation_id,
             history=state.get("messages") or [],
             facts=state.get("facts") or [],
+            intent_hint=intent_hint,
         )
 
     return {
@@ -946,6 +949,7 @@ async def run_turn_stream(
         reply_language = language or DEFAULT_LANGUAGE
         streamed_any = False
 
+        t_graph0 = time.perf_counter()
         async for mode, payload in graph.astream(
             initial,
             config={"configurable": {"thread_id": str(conversation_id)}},
@@ -972,6 +976,20 @@ async def run_turn_stream(
                         if not streamed_any and final_response:
                             # Non-streamed nodes (crud_node, appointment_node, canned clarification)
                             yield {"type": "token", "delta": final_response}
+
+        graph_total_ms = (time.perf_counter() - t_graph0) * 1000.0
+        accounted = (
+            metrics.checkpoint_load_ms
+            + metrics.checkpoint_save_ms
+            + metrics.intent_classification_ms
+            + metrics.intent_llm_ms
+            + metrics.memory_search_ms
+            + metrics.rag_embedding_ms
+            + metrics.rag_qdrant_search_ms
+            + metrics.llm_generation_ms
+            + metrics.tool_exec_ms
+        )
+        metrics.graph_transition_ms = max(0.0, graph_total_ms - accounted)
 
         metrics.route = route
         cp = _checkpointer

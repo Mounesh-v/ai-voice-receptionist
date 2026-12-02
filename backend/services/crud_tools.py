@@ -826,6 +826,30 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
         add_metric("mongo_ms", (_time.perf_counter() - t0) * 1000.0)
 
 
+_INTENT_TOOL_ALLOWLIST: dict[str, set[str]] = {
+    "booking": {"get_doctor_details", "check_doctor_availability", "book_appointment"},
+    "cancel": {"lookup_appointments", "cancel_appointment"},
+    "reschedule": {"lookup_appointments", "check_doctor_availability", "reschedule_appointment"},
+    "availability": {"get_doctor_details", "check_doctor_availability"},
+    "read": {"lookup_appointments", "get_doctor_details", "get_patient_profile"},
+}
+
+
+def detect_crud_sub_intent(transcript: str) -> Optional[str]:
+    text = (transcript or "").lower()
+    if any(w in text for w in ("cancel", "रद्द", "कैंसल", "ರದ್ದು", "ಕ್ಯಾನ್ಸಲ್")):
+        return "cancel"
+    if any(w in text for w in ("reschedule", "postpone", "move", "रीशेड्यूल", "ಬದಲಾಯಿಸಿ")):
+        return "reschedule"
+    if any(w in text for w in ("book", "schedule", "make an appointment", "बुक", "ಬುಕ್")):
+        return "booking"
+    if any(w in text for w in ("available", "availability", "slot", "उपलब्ध", "स्लॉट", "ಲಭ್ಯ", "ಸ್ಲಾಟ್")):
+        return "availability"
+    if any(w in text for w in ("my appointment", "check my", "appointment status")):
+        return "read"
+    return None
+
+
 async def run_crud_agent_turn(
     transcript: str,
     *,
@@ -836,6 +860,7 @@ async def run_crud_agent_turn(
     conversation_id: str = "",
     history: Optional[list[dict[str, str]]] = None,
     facts: Optional[list[str]] = None,
+    intent_hint: Optional[str] = None,
     max_iterations: int = 4,
 ) -> str:
     """Run one natural-language CRUD turn using Groq GPT-OSS-120B with bound tools."""
@@ -850,7 +875,7 @@ async def run_crud_agent_turn(
         if kind == "affirmative":
             confirm_granted = True
 
-    tools = build_hospital_crud_tools(
+    all_tools = build_hospital_crud_tools(
         user_id=user_id,
         user_name=user_name,
         user_email=user_email,
@@ -858,6 +883,8 @@ async def run_crud_agent_turn(
         conversation_id=conversation_id,
         confirm_granted=confirm_granted,
     )
+    allow = _INTENT_TOOL_ALLOWLIST.get(intent_hint or "")
+    tools = [t for t in all_tools if t.name in allow] if allow else all_tools
     tool_map = {t.name: t for t in tools}
 
     llm = ChatGroq(
@@ -926,7 +953,9 @@ async def run_crud_agent_turn(
             else:
                 t_tool0 = _time.perf_counter()
                 result = await tool.ainvoke(args)
-                add_metric("mongo_ms", (_time.perf_counter() - t_tool0) * 1000.0)
+                tool_ms = (_time.perf_counter() - t_tool0) * 1000.0
+                add_metric("tool_exec_ms", tool_ms)
+                add_metric("mongo_ms", tool_ms)
             messages.append(ToolMessage(content=str(result), tool_call_id=call_id))
 
     return "I'm sorry, I couldn't complete that request right now. Please try again."

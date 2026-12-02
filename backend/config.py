@@ -36,14 +36,15 @@ SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "lax")
 GEMINI_API_KEY= os.getenv("GEMINI_API_KEY","")
 
 
-QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
+QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip()
 QDRANT_COLLECTION_NAME = os.getenv(
     "QDRANT_COLLECTION_NAME",
     os.getenv("QDRANT_COLLECTION", "business_documents"),
 ).strip()
 
-QDRANT_ENABLED = bool(QDRANT_URL and QDRANT_API_KEY)
+QDRANT_ENABLED = bool(QDRANT_URL)
+QDRANT_PREFER_GRPC = os.getenv("QDRANT_PREFER_GRPC", "True").lower() in ("true", "1", "yes", "on")
 
 
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")

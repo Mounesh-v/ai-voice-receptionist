@@ -309,8 +309,7 @@ async def load_memory(state: TurnState) -> dict:
             else:
                 from services.embeddings import embed_query_cached
                 vec = await asyncio.to_thread(embed_query_cached, transcript)
-            return await asyncio.to_thread(
-                semantic_memory.search_relevant,
+            return await semantic_memory.async_search_relevant(
                 user_id,
                 transcript,
                 query_vector=vec,

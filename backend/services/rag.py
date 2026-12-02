@@ -11,7 +11,7 @@ from config import (
 )
 from services.embeddings import embed_query_cached, invalidate_embedding_cache
 from services.perf_metrics import add_metric, get_turn_metrics
-from services.vector_store import search_chunks
+from services.vector_store import async_search_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ async def retrieve_business_context(
     t1 = time.perf_counter()
     try:
         results = await asyncio.wait_for(
-            asyncio.to_thread(search_chunks, vec, bid, limit),
+            async_search_chunks(vec, bid, limit),
             timeout=QDRANT_SEARCH_TIMEOUT_MS / 1000.0,
         )
     except Exception as exc:

@@ -26,7 +26,7 @@ from config import (
 )
 from services.embeddings import EMBEDDING_DIMENSIONS, generate_embeddings
 from services.perf_metrics import add_metric
-from services.vector_store import client as qdrant_client
+from services.vector_store import async_client as async_qdrant_client, client as qdrant_client
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +195,7 @@ def search_relevant(
                 ]
             ),
             limit=max(1, top_k),
-            with_payload=True,
+            with_payload=["text"],
         )
         qd_ms = (time.perf_counter() - t_qd0) * 1000.0
         add_metric("memory_qdrant_search_ms", qd_ms)
@@ -213,5 +213,56 @@ def search_relevant(
 
     except Exception as error:
         logger.warning("search_relevant failed: %r", error)
+        _mark_degraded()
+        return []
+
+
+async def async_search_relevant(
+    user_id: str,
+    query: str,
+    limit: int | None = None,
+    query_vector: list[float] | None = None,
+) -> list[str]:
+    """Async version using long-lived AsyncQdrantClient (prefer_grpc=True)."""
+    if not semantic_enabled() or async_qdrant_client is None or not query.strip() or not query_vector:
+        return []
+    if _is_degraded():
+        return []
+    try:
+        if not _collection_ready and not _ensure_collection():
+            return []
+
+        from qdrant_client import models
+
+        top_k = limit or MEMORY_SEMANTIC_TOP_K
+        t_qd0 = time.perf_counter()
+        result = await async_qdrant_client.query_points(
+            collection_name=QDRANT_MEMORY_COLLECTION_NAME,
+            query=query_vector,
+            query_filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="user_id",
+                        match=models.MatchValue(value=str(user_id)),
+                    )
+                ]
+            ),
+            limit=max(1, top_k),
+            with_payload=["text"],
+        )
+        qd_ms = (time.perf_counter() - t_qd0) * 1000.0
+        add_metric("memory_qdrant_search_ms", qd_ms)
+        add_metric("qdrant_search_ms", qd_ms)
+
+        snippets: list[str] = []
+        for point in result.points:
+            if point.score is not None and point.score < SCORE_THRESHOLD:
+                continue
+            text = (point.payload or {}).get("text", "")
+            if text:
+                snippets.append(text)
+        return snippets
+    except Exception as error:
+        logger.warning("async_search_relevant failed: %r", error)
         _mark_degraded()
         return []

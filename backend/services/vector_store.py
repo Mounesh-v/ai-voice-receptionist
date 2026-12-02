@@ -1,6 +1,13 @@
+"""Qdrant vector store client and startup collection initializer.
+
+DEPLOYMENT NOTE: Qdrant must run next to the backend (e.g., localhost/sidecar
+container via Docker on ports 6333 HTTP / 6334 gRPC) in production so vector
+search stays <10ms instead of paying cross-region cloud RTT (~600-1800ms).
+"""
+
 from uuid import uuid4
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, models
 
 from config import (
     QDRANT_ENABLED,
@@ -8,19 +15,25 @@ from config import (
     QDRANT_API_KEY,
     QDRANT_COLLECTION_NAME,
     QDRANT_CLIENT_TIMEOUT_SECONDS,
+    QDRANT_PREFER_GRPC,
 )
 
 EMBEDDING_DIMENSIONS = 768
 COLLECTION_NAME = QDRANT_COLLECTION_NAME
 
 client = None
+async_client = None
 
 if QDRANT_ENABLED:
-    client = QdrantClient(
-        url=QDRANT_URL,
-        api_key=QDRANT_API_KEY,
-        timeout=QDRANT_CLIENT_TIMEOUT_SECONDS,
-    )
+    _qdrant_kwargs = {
+        "url": QDRANT_URL,
+        "timeout": QDRANT_CLIENT_TIMEOUT_SECONDS,
+        "prefer_grpc": QDRANT_PREFER_GRPC,
+    }
+    if QDRANT_API_KEY:
+        _qdrant_kwargs["api_key"] = QDRANT_API_KEY
+    client = QdrantClient(**_qdrant_kwargs)
+    async_client = AsyncQdrantClient(**_qdrant_kwargs)
 
 
 def _require_qdrant() -> QdrantClient:
@@ -189,6 +202,51 @@ def search_chunks(
             "metadata": {
                 key: value
                 for key, value in point.payload.items()
+                if key not in {"text", "business_id"}
+            },
+            "score": point.score,
+        }
+        for point in result.points
+    ]
+
+
+async def async_search_chunks(
+    query_embedding: list[float],
+    business_id: str,
+    limit: int = 5,
+) -> list[dict]:
+    if async_client is None:
+        return []
+
+    if len(query_embedding) != EMBEDDING_DIMENSIONS:
+        raise ValueError(
+            f"Expected {EMBEDDING_DIMENSIONS}-dimensional query embedding."
+        )
+
+    try:
+        result = await async_client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=query_embedding,
+            query_filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="business_id",
+                        match=models.MatchValue(value=business_id),
+                    )
+                ]
+            ),
+            limit=limit,
+            with_payload=["text", "filename", "page"],
+        )
+    except Exception:
+        return []
+
+    return [
+        {
+            "text": (point.payload or {}).get("text", ""),
+            "metadata": {
+                key: value
+                for key, value in (point.payload or {}).items()
                 if key not in {"text", "business_id"}
             },
             "score": point.score,

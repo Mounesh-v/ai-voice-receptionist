@@ -10,6 +10,7 @@ import {
   ChevronRight,
   House,
   Palette,
+  ShieldAlert,
   UserRound,
   X,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { useAuth } from "@/app/components/AuthProvider";
 import { AIReceptionistSettings } from "@/components/admin/settings/AIReceptionistSettings";
 import { AppointmentSettings } from "@/components/admin/settings/AppointmentSettings";
 import { AppearanceSettings } from "@/components/admin/settings/AppearanceSettings";
+import { EmergencyContactsSettings } from "@/components/admin/settings/EmergencyContactsSettings";
 import { GeneralSettings } from "@/components/admin/settings/GeneralSettings";
 import { NotificationSettings } from "@/components/admin/settings/NotificationSettings";
 import { ProfileSettings } from "@/components/admin/settings/ProfileSettings";
@@ -42,6 +44,7 @@ const settingsNavigation = [
   { id: "general-settings", label: "General", icon: Building2 },
   { id: "appointment-settings", label: "Appointments", icon: CalendarClock },
   { id: "ai-receptionist-settings", label: "AI Receptionist", icon: Bot },
+  { id: "emergency-contacts", label: "Emergency Contacts", icon: ShieldAlert },
   { id: "notification-settings", label: "Notifications", icon: BellRing },
   { id: "appearance-settings", label: "Appearance", icon: Palette },
   { id: "profile-settings", label: "Account & Profile", icon: UserRound },
@@ -290,6 +293,7 @@ export function SettingsManagement() {
             onSave={saveAI}
             values={aiReceptionist}
           />
+          <EmergencyContactsSettings />
           <NotificationSettings
             onChange={(updates) => {
               setNotifications((current) => ({ ...current, ...updates }));

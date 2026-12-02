@@ -252,6 +252,21 @@ export function AIReceptionistManagement() {
             totalCalls={stats.totalCalls}
           />
           <ReceptionistStatus status={serviceStatus} />
+          <div className="rounded-lg border border-[#E2E7E1] bg-card p-4">
+            <p className="font-heading text-sm font-semibold text-[#162420]">
+              Emergency Escalation Contacts
+            </p>
+            <p className="mt-1 text-xs text-[#5D6E68]">
+              Manage the priority hospital numbers spoken when callers report emergencies or request a human.
+            </p>
+            <Link
+              className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#E6F2EE] px-3 py-1.5 text-xs font-medium text-[#2A7B67] transition-colors hover:bg-[#2A7B67] hover:text-white"
+              href="/admin/settings#emergency-contacts"
+            >
+              Configure emergency contacts
+              <ChevronRight aria-hidden="true" size={14} />
+            </Link>
+          </div>
         </div>
       </div>
 

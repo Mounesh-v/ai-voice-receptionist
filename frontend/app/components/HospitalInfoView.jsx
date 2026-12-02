@@ -159,20 +159,27 @@ function departmentIcon(title) {
 
 export default function HospitalInfoView({ onNavigateToBook }) {
   const [info, setInfo] = useState(FALLBACK_INFO);
+  const [emergencyContacts, setEmergencyContacts] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest("/api/hospital-info")
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && data && typeof data === "object") {
-          setInfo(formatHospitalInfoForUi(data));
+    Promise.all([
+      apiRequest("/api/hospital-info")
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      apiRequest("/api/settings/emergency-contacts")
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([hospitalData, emergencyData]) => {
+        if (cancelled) return;
+        if (hospitalData && typeof hospitalData === "object") {
+          setInfo(formatHospitalInfoForUi(hospitalData));
         }
-      })
-      .catch(() => {
-        // Keep fallback if offline
+        if (emergencyData && Array.isArray(emergencyData.contacts)) {
+          setEmergencyContacts(emergencyData.contacts);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -313,11 +320,30 @@ export default function HospitalInfoView({ onNavigateToBook }) {
             </p>
           </div>
 
-          <div className="mt-8 rounded-lg border border-white/10 bg-white/5 p-4">
-            <p className="text-xs text-[#9AB3AA]">Emergency helpline</p>
-            <p className="mt-1 font-mono text-lg font-medium tabular-nums text-white">
-              {info.emergency_helpline}
+          <div className="mt-8 space-y-2.5 rounded-lg border border-white/10 bg-white/5 p-4">
+            <p className="text-xs text-[#9AB3AA]">
+              {emergencyContacts.length > 0 ? "Emergency escalation contacts" : "Emergency helpline"}
             </p>
+            {emergencyContacts.length > 0 ? (
+              <div className="space-y-2">
+                {emergencyContacts.map((ec, idx) => (
+                  <a
+                    key={ec.id || `${ec.label}-${idx}`}
+                    href={`tel:${String(ec.phone || "").replace(/[^+\d]/g, "")}`}
+                    className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs transition-colors hover:bg-white/10"
+                  >
+                    <span className="truncate text-[#E6F2EE]">{ec.label}</span>
+                    <span className="shrink-0 font-mono font-medium tabular-nums text-white">
+                      {ec.phone}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1 font-mono text-lg font-medium tabular-nums text-white">
+                {info.emergency_helpline}
+              </p>
+            )}
           </div>
         </div>
       </div>

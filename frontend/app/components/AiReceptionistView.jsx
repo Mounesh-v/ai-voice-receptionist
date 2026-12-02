@@ -20,6 +20,7 @@ import { VAD_CONFIG } from "@/app/components/vadConfig";
 import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
 import { toast } from "sonner";
 import { BookingConfirmedSummary } from "@/components/ui/BookingConfirmedBadge";
+import { EmergencyEscalationCard } from "@/components/ui/EmergencyEscalationCard";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
 
@@ -63,6 +64,7 @@ const nowLabel = () =>
 export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirmed }) {
   const [isSessionActive, setIsSessionActive] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState(null);
+  const [emergencyAlert, setEmergencyAlert] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState("Idle");
   const [error, setError] = useState("");
   const [assistantState, setAssistantState] = useState(null); // null = listening, "thinking", "speaking"
@@ -618,6 +620,21 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
               setBookingSuggestions(data);
               setShowOtherInput(false);
               setOtherText("");
+            }
+
+            if (data.type === "emergency_escalation") {
+              setEmergencyAlert({
+                priority: data.priority || "critical",
+                message: data.message || "Please contact our 24/7 Emergency Desk immediately.",
+                contacts: Array.isArray(data.contacts) ? data.contacts : [],
+              });
+              setBookingSuggestions(null);
+              setShowOtherInput(false);
+              setOtherText("");
+              toast.warning(
+                data.message || "Emergency escalation — immediate contact numbers displayed",
+                { id: "voice-emergency-escalation" },
+              );
             }
 
             if (data.type === "booking_confirmed") {
@@ -1271,6 +1288,16 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
 
             <div ref={chatBottomRef} />
           </div>
+
+          {/* Emergency Escalation Card (GSAP animated) */}
+          {emergencyAlert && (
+            <div className="border-t border-border bg-[#F7F8F5] px-5 py-4">
+              <EmergencyEscalationCard
+                alert={emergencyAlert}
+                onDismiss={() => setEmergencyAlert(null)}
+              />
+            </div>
+          )}
 
           {/* Confirmed Booking Micro-Animation Summary */}
           {confirmedBooking && (

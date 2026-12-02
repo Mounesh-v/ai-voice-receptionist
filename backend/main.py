@@ -26,6 +26,7 @@ from api.admin import router as admin_router
 from api.doctors import router as doctors_router
 from api.appointments import router as appointments_router
 from api.customers import router as customers_router
+from api.settings import router as settings_router
 from database.redis import close_redis
 
 # For RAG API
@@ -178,6 +179,7 @@ app.include_router(
 # Appointment and customer management modules
 app.include_router(appointments_router, prefix="/api")
 app.include_router(customers_router, prefix="/api")
+app.include_router(settings_router, prefix="/api")
 
 
 #RAG module

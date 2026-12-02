@@ -21,6 +21,10 @@ from database.mongodb import (
     get_users_collection,
 )
 from database.redis import create_session, get_session_ttl
+from services.emergency_contacts import (
+    get_emergency_contacts,
+    upsert_emergency_contacts,
+)
 from services.security import hash_password, verify_password
 from middleware.auth import require_admin, AuthenticatedUser
 
@@ -253,7 +257,10 @@ def _build_call_records(db) -> list[dict[str, Any]]:
             call_status = "Completed"
 
         purpose = _infer_call_purpose(" ".join(combined_text), matched_appt is not None)
-        if matched_appt:
+        if conv.get("outcome") == "Call transferred":
+            call_status = "Transferred"
+            outcome = "Call transferred"
+        elif matched_appt:
             outcome = "Appointment booked"
         elif call_status in ("Missed", "Failed"):
             outcome = "Unresolved query"
@@ -715,3 +722,46 @@ async def change_admin_password(
         {"$set": {"password_hash": hash_password(payload.newPassword)}},
     )
     return {"message": "Password changed successfully"}
+
+
+class EmergencyContactItem(BaseModel):
+    id: Optional[str] = None
+    label: str = Field(min_length=2, max_length=100)
+    department: str = Field(default="Emergency Care", min_length=2, max_length=100)
+    phone: str = Field(min_length=3, max_length=30)
+    priority: int = Field(ge=1, le=4)
+    is_active: bool = True
+
+
+class EmergencyContactsUpdatePayload(BaseModel):
+    contacts: list[EmergencyContactItem] = Field(min_length=1, max_length=4)
+
+
+@router.get("/emergency-contacts")
+async def get_admin_emergency_contacts(
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Return all configured emergency contacts (active and inactive) for admin editing."""
+    return {"contacts": get_emergency_contacts(include_inactive=True)}
+
+
+@router.put("/emergency-contacts")
+async def update_admin_emergency_contacts(
+    payload: EmergencyContactsUpdatePayload,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Validate 1-4 emergency contacts, persist to MongoDB, and invalidate 60s TTL cache."""
+    try:
+        saved = upsert_emergency_contacts(
+            [item.model_dump() for item in payload.contacts],
+            updated_by=current_admin.user_id,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    except RuntimeError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+
+    return {
+        "message": "Emergency contacts updated — AI Receptionist synced",
+        "contacts": saved,
+    }

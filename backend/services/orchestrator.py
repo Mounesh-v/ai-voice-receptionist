@@ -139,6 +139,8 @@ class TurnState(TypedDict, total=False):
     selection: Optional[dict[str, str]]
     resume_booking_line: str
     ui_events: list[dict]
+    escalation_priority: str
+    escalation_reason: str
     # Outputs
     response: str
     reply_language: str
@@ -384,6 +386,12 @@ from services.crud_tools import (
     run_crud_agent_turn,
     try_deterministic_availability,
 )
+from services.emergency_contacts import (
+    build_escalation_speech,
+    detect_emergency_or_handoff,
+    get_emergency_contacts,
+    log_escalation,
+)
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -513,6 +521,19 @@ async def decide_route(state: TurnState) -> dict:
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
 
+    # Zero-latency (<2ms) emergency & human-handoff guard before Redis/Qdrant/Groq.
+    is_emergency, esc_priority, esc_reason = detect_emergency_or_handoff(transcript)
+    if is_emergency:
+        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
+        return {
+            "route": "escalation",
+            "escalation_priority": esc_priority,
+            "escalation_reason": esc_reason,
+            "clarification_question": "",
+            "resume_booking_line": "",
+            "ui_events": [],
+        }
+
     # Check existing workflow state first - run appointment, pending, and
     # booking_state reads concurrently since they are independent.
     t_redis0 = time.perf_counter()
@@ -568,6 +589,51 @@ async def decide_route(state: TurnState) -> dict:
         "clarification_question": "",
     }
 
+
+
+async def escalation_node(state: TurnState) -> dict:
+    """Handle clinical emergencies & human-handoff requests with 0 LLM calls."""
+    transcript = state.get("transcript") or ""
+    conversation_id = str(state.get("conversation_id") or "")
+    user_id = str(state.get("user_id") or "")
+    lang = state.get("language") or DEFAULT_LANGUAGE
+    priority = state.get("escalation_priority") or "critical"
+    reason = state.get("escalation_reason") or "emergency_or_handoff"
+
+    contacts = await asyncio.to_thread(get_emergency_contacts, False)
+    spoken_text, ui_message = build_escalation_speech(priority, contacts)
+
+    await asyncio.to_thread(
+        log_escalation,
+        conversation_id=conversation_id,
+        user_id=user_id,
+        reason=reason,
+        priority=priority,
+        ai_summary=f"Caller said: {transcript[:200]}",
+    )
+
+    ui_event = {
+        "type": "emergency_escalation",
+        "priority": priority,
+        "message": ui_message,
+        "contacts": [
+            {
+                "label": c["label"],
+                "department": c["department"],
+                "phone": c["phone"],
+            }
+            for c in contacts
+        ],
+    }
+
+    updated = _append_exchange(state.get("messages"), transcript, spoken_text)
+    return {
+        "route": "escalation",
+        "response": spoken_text,
+        "reply_language": lang,
+        "messages": updated,
+        "ui_events": [ui_event],
+    }
 
 
 async def conversational_node(state: TurnState) -> dict:
@@ -945,6 +1011,7 @@ def _get_graph():
 
     builder.add_node("load_memory", load_memory)
     builder.add_node("decide_route", decide_route)
+    builder.add_node("escalation_node", escalation_node)
     builder.add_node("appointment_node", appointment_node)
     builder.add_node("crud_node", crud_node)
     builder.add_node("conversational_node", conversational_node)
@@ -959,6 +1026,7 @@ def _get_graph():
         "decide_route",
         lambda state: state.get("route") or "rag",
         {
+            "escalation": "escalation_node",
             "appointment": "appointment_node",
             "crud": "crud_node",
             "conversational": "conversational_node",
@@ -968,6 +1036,7 @@ def _get_graph():
 
     builder.add_edge("retrieve_rag", "build_context")
     builder.add_edge("build_context", "generate_node")
+    builder.add_edge("escalation_node", END)
     builder.add_edge("appointment_node", END)
     builder.add_edge("crud_node", END)
     builder.add_edge("conversational_node", END)
@@ -1016,6 +1085,7 @@ async def run_turn_stream(
         if (
             clean_t
             and metrics.shared_embed_task is None
+            and not detect_emergency_or_handoff(clean_t)[0]
             and not _is_simple_social_message(clean_t)
             and _fast_route(clean_t) != "crud"
         ):
@@ -1138,6 +1208,7 @@ async def run_turn(
         if (
             clean_t
             and metrics.shared_embed_task is None
+            and not detect_emergency_or_handoff(clean_t)[0]
             and not _is_simple_social_message(clean_t)
             and _fast_route(clean_t) != "crud"
         ):

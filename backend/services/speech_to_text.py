@@ -28,11 +28,13 @@ speaker pauses (no word-by-word partials).
 
 import base64
 import contextlib
+import json
 import struct
 
 from sarvamai import AsyncSarvamAI
 
 from config import SARVAM_API_KEY, SARVAM_STT_MODEL
+from services.stt_normalization import get_hospital_keyterms
 
 
 STT_SAMPLE_RATE = 16000
@@ -74,14 +76,19 @@ class SarvamSTT:
         self._ws = None
 
     async def __aenter__(self):
-        self._manager = sarvam.speech_to_text_streaming.connect(
+        keyterms = get_hospital_keyterms()
+        connect_kwargs = dict(
+            language_code=self.language_code,
             model=SARVAM_STT_MODEL,
             mode=self.mode,
-            language_code=self.language_code,
-            sample_rate=STT_SAMPLE_RATE,
+            sample_rate=str(STT_SAMPLE_RATE),
             high_vad_sensitivity=True,   # snappier end-of-speech for conversation
             vad_signals=True,            # START_SPEECH / END_SPEECH events -> barge-in
         )
+        if keyterms and "v4" in (SARVAM_STT_MODEL or ""):
+            connect_kwargs["keyterms"] = json.dumps(keyterms)
+
+        self._manager = sarvam.speech_to_text_streaming.connect(**connect_kwargs)
 
         self._ws = await self._manager.__aenter__()
 

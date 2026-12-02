@@ -37,6 +37,7 @@ from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
 from services.failsafe import classify_confirmation
 from services.perf_metrics import add_metric, make_groq_async_client, record_llm_call
+from services.stt_normalization import parse_spoken_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -761,6 +762,13 @@ async def run_crud_agent_turn(
             f"{json.dumps(pending)}\n"
             "If the user confirms (e.g., 'yes', 'confirm', 'go ahead'), call the corresponding tool "
             "with confirmed=True using the exact parameters above. If the user declines, clear the request."
+        )
+
+    parsed_dt = parse_spoken_datetime(transcript)
+    if parsed_dt["date"] or parsed_dt["time"]:
+        system_prompt += (
+            f"\n\nDETERMINISTICALLY PARSED DATE/TIME (Asia/Kolkata): "
+            f"date={parsed_dt['date']}, time={parsed_dt['time']}"
         )
 
     messages: list[Any] = [SystemMessage(content=system_prompt)]

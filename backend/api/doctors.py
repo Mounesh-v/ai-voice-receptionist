@@ -12,6 +12,7 @@ from middleware.auth import (
     require_authenticated_user,
     require_admin
 )
+from services.stt_normalization import refresh_hospital_keyterms
 
 router = APIRouter(
     prefix="/doctors",
@@ -104,6 +105,7 @@ def create_doctor(
     ).isoformat()
 
     doctors.insert_one(doctor)
+    refresh_hospital_keyterms()
 
     doctor.pop("_id", None)
 

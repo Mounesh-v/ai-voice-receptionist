@@ -57,6 +57,12 @@ async def lifespan(app: FastAPI):
         print("Redis warmup failed:", repr(error))
 
     try:
+        from services.stt_normalization import refresh_hospital_keyterms
+        refresh_hospital_keyterms()
+    except Exception as error:
+        print("Keyterms warmup skipped:", repr(error))
+
+    try:
         _get_graph()
     except Exception as error:
         print("Graph warmup failed:", repr(error))

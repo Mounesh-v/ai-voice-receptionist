@@ -27,6 +27,7 @@ from services.perf_metrics import (
 )
 from services.sentence_buffer import SentenceBuffer
 from services.speech_to_text import SarvamSTT
+from services.stt_normalization import normalize_transcript
 from services.text_to_speech import (
     SAMPLE_RATE,
     StreamingSpeech,
@@ -305,6 +306,11 @@ async def voice(websocket: WebSocket):
                             "language": language,
                         })
 
+                        norm = normalize_transcript(transcript)
+                        if norm["changed"]:
+                            print(f"[STT-NORM] {norm['original']!r} -> {norm['text']!r}")
+                            transcript = norm["text"]
+
                         quality = assess_transcript_quality(
                             transcript,
                             selected_language=language,
@@ -312,7 +318,10 @@ async def voice(websocket: WebSocket):
                             audio_duration_ms=stt_ms,
                         )
                         canned_reply = None
-                        if not quality["ok"]:
+                        if norm["ambiguous_doctors"]:
+                            d1, d2 = norm["ambiguous_doctors"][:2]
+                            canned_reply = f"Did you mean {d1} or {d2}?"
+                        elif not quality["ok"]:
                             print(f"[FAILSAFE] Low-quality STT ({quality['signals']}): {transcript!r}")
                             increment_failure_count(conversation_id)
                             canned_reply = get_localized_prompt(

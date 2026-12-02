@@ -2,10 +2,7 @@
 
 import { useState, useEffect } from "react";
 import {
-  Calendar,
   Clock,
-  User,
-  Stethoscope,
   CheckCircle,
   AlertCircle,
   Loader2,

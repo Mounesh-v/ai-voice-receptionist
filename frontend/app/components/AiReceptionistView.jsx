@@ -93,6 +93,12 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   const vadActiveRef = useRef(false);
   const vadSpeakingRef = useRef(false);
   const prePadChunksRef = useRef([]);
+  const bargeInTimerRef = useRef(null);
+  const assistantStateRef = useRef(null);
+
+  useEffect(() => {
+    assistantStateRef.current = assistantState;
+  }, [assistantState]);
 
   // Stops the 16 kHz PCM mic stream (AudioWorklet) started for STT.
   const stopMicRef = useRef(null);
@@ -393,6 +399,33 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 preSpeechPadFrames: VAD_CONFIG.preSpeechPadFrames,
                 onSpeechStart: () => {
                   vadSpeakingRef.current = true;
+                  if (bargeInTimerRef.current) {
+                    clearTimeout(bargeInTimerRef.current);
+                    bargeInTimerRef.current = null;
+                  }
+                  // False-barge-in protection: require minBargeInMs of VAD-confirmed speech.
+                  if (assistantStateRef.current === "speaking" || assistantStateRef.current === "thinking") {
+                    const targetTurnId = activeTurnIdRef.current;
+                    bargeInTimerRef.current = setTimeout(() => {
+                      bargeInTimerRef.current = null;
+                      if (!vadSpeakingRef.current) return;
+                      if (targetTurnId) {
+                        interruptedTurnIdsRef.current.add(targetTurnId);
+                      }
+                      activeTurnIdRef.current = null;
+                      setStreamingAiText("");
+                      stopPlayback();
+                      if (socket.readyState === WebSocket.OPEN) {
+                        socket.send(
+                          JSON.stringify({
+                            type: "barge_in",
+                            turn_id: targetTurnId,
+                            timestamp_ms: Date.now(),
+                          }),
+                        );
+                      }
+                    }, VAD_CONFIG.minBargeInMs);
+                  }
                   if (socket.readyState === WebSocket.OPEN) {
                     for (const padPcm of prePadChunksRef.current) {
                       socket.send(padPcm);
@@ -407,8 +440,19 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                     );
                   }
                 },
+                onVADMisfire: () => {
+                  vadSpeakingRef.current = false;
+                  if (bargeInTimerRef.current) {
+                    clearTimeout(bargeInTimerRef.current);
+                    bargeInTimerRef.current = null;
+                  }
+                },
                 onSpeechEnd: () => {
                   vadSpeakingRef.current = false;
+                  if (bargeInTimerRef.current) {
+                    clearTimeout(bargeInTimerRef.current);
+                    bargeInTimerRef.current = null;
+                  }
                   if (socket.readyState === WebSocket.OPEN) {
                     socket.send(
                       JSON.stringify({
@@ -587,6 +631,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   }
 
   function cleanup() {
+    if (bargeInTimerRef.current) {
+      clearTimeout(bargeInTimerRef.current);
+      bargeInTimerRef.current = null;
+    }
     if (vadRef.current) {
       try {
         vadRef.current.destroy();

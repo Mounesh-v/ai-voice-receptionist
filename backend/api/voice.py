@@ -172,9 +172,11 @@ async def voice(websocket: WebSocket):
                 except Exception:
                     pass
 
-            async def interrupt_ai():
+            async def interrupt_ai(target_turn_id: str | None = None):
                 nonlocal current_turn_id
                 if not audio_playing.is_set() and not speaking.is_set():
+                    return
+                if target_turn_id and current_turn_id and target_turn_id != current_turn_id:
                     return
 
                 print("AI interrupted by caller")
@@ -232,6 +234,8 @@ async def voice(websocket: WebSocket):
                                         speech_started_at = time.perf_counter()
                                 elif payload.get("type") == "speech_end":
                                     await stt.flush()
+                                elif payload.get("type") == "barge_in":
+                                    await interrupt_ai(target_turn_id=payload.get("turn_id"))
                             except json.JSONDecodeError:
                                 pass
 
@@ -389,16 +393,14 @@ async def voice(websocket: WebSocket):
                 # Pipeline queues: LLM -> text_queue -> TTS -> audio_queue -> WS sender.
                 # Single consumer per queue guarantees strict chunk ordering.
                 text_queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
-                audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+                audio_queue: asyncio.Queue[tuple[bytes, str] | None] = asyncio.Queue()
 
                 generated_parts: list[str] = []
-                spoken_chunks: list[str] = []
+                actually_spoken: list[str] = []
+                seen_spoken_pieces: set[int] = set()
                 reply_lang_holder = [caller_language]
                 final_answer_holder = [""]
                 persisted_flag = [False]
-
-                async def _enqueue_audio(chunk: bytes):
-                    await audio_queue.put(chunk)
 
                 async def _llm_producer():
                     if canned_reply is not None:
@@ -442,18 +444,24 @@ async def voice(websocket: WebSocket):
 
                 async def _tts_worker():
                     try:
+                        piece_idx = 0
                         while True:
                             item = await text_queue.get()
                             if item is None:
                                 break
                             piece, lang_code = item
-                            spoken_chunks.append(piece)
+                            piece_idx += 1
+                            cur_idx = piece_idx
+
+                            async def _enqueue_piece_audio(chunk: bytes, _idx=cur_idx, _txt=piece):
+                                await audio_queue.put((chunk, f"{_idx}:{_txt}"))
+
                             if state["tts_started"] is None:
                                 state["tts_started"] = time.perf_counter()
                             try:
                                 await tts.speak_chunk(
                                     piece,
-                                    _enqueue_audio,
+                                    _enqueue_piece_audio,
                                     language_code=lang_code,
                                 )
                             except asyncio.CancelledError:
@@ -466,9 +474,15 @@ async def voice(websocket: WebSocket):
 
                 async def _audio_sender():
                     while True:
-                        chunk = await audio_queue.get()
-                        if chunk is None:
+                        item = await audio_queue.get()
+                        if item is None:
                             break
+                        chunk, tagged_piece = item
+                        idx_str, _, piece_txt = tagged_piece.partition(":")
+                        idx_int = int(idx_str)
+                        if idx_int not in seen_spoken_pieces:
+                            seen_spoken_pieces.add(idx_int)
+                            actually_spoken.append(piece_txt)
                         if state["started_at"] is None:
                             now_perf = time.perf_counter()
                             state["started_at"] = time.monotonic()
@@ -544,7 +558,7 @@ async def voice(websocket: WebSocket):
                         return_exceptions=True,
                     )
                     if not persisted_flag[0]:
-                        partial = " ".join(spoken_chunks).strip() or "".join(generated_parts).strip()
+                        partial = " ".join(actually_spoken).strip()
                         if partial:
                             _spawn_bg(persist_message("assistant", f"{partial} [interrupted]"))
                     print("Current AI response cancelled")

@@ -120,6 +120,71 @@ The AI Voice Receptionist replaces a human front-desk receptionist for hospitals
 
 ## 3. System Architecture
 
+### Overall Project Architecture
+
+The system follows a **decoupled full-stack, event-driven architecture** split across a Next.js 16 frontend (Patient Portal + Admin Practice Management), a FastAPI backend (REST + WebSocket voice gateway + LangGraph orchestrator), persistent/vector data stores (MongoDB, Redis, Qdrant), and external AI providers (Sarvam AI, Groq, Google Gemini):
+
+```mermaid
+flowchart LR
+    subgraph Client["🖥️ Presentation Layer (Next.js 16 + Tailwind 4 + GSAP)"]
+        direction TB
+        PP["Patient Portal (/)\nDashboard · Voice Receptionist\nBooking · Appointments · Profile · Hospital Info"]
+        AP["Admin Portal (/admin/*)\nDashboard · Appointments · Doctors\nPatients · Knowledge Base · Reports · Settings"]
+        AU["Client Audio & VAD\nAudioWorklet (16 kHz PCM16) · Silero VAD\n24 kHz Web Audio Playback"]
+        PP <--> AU
+    end
+
+    subgraph Gateway["🛡️ API & Auth Gateway (FastAPI)"]
+        direction TB
+        MW["Session & RBAC Middleware\nHttpOnly Cookie / Bearer · user | admin"]
+        REST["REST Routers (/api/*)\nauth · appointments · doctors · customers\ndocuments · hospital-info · admin · chat · tts"]
+        WS["WebSocket Voice Gateway\n/api/voice (MAX_ACTIVE_CALLS limiter)"]
+    end
+
+    subgraph Core["🧠 Orchestration & AI Services"]
+        direction TB
+        LG["LangGraph Turn Orchestrator\nload_memory → decide_route\n(appointment | crud | conversational | rag)"]
+        BS["Deterministic Booking & CRUD\nbooking_suggestions · crud_tools (8 tools)\nappointment_agent"]
+        RAG["RAG & Hospital Info Sync\nPyMuPDF → Splitter → Embeddings\nrag.py · hospital_info.py"]
+        VPIPE["Voice Pipeline\nSarvamSTT (saaras:v4) · StreamingSpeech (bulbul:v3)\nsentence_buffer · failsafe · stt_normalization"]
+    end
+
+    subgraph Data["🗄️ Data & Cache Layer"]
+        direction TB
+        MONGO[("MongoDB\nusers · appointments · booking_slots\ndoctors · customer_profiles · conversations\nknowledge_documents · hospital_info · checkpoints")]
+        REDIS[("Redis / FakeRedis\nsession:<id> (TTL)")]
+        QDRANT[("Qdrant Vector DB\nbusiness_documents (768-d)\nconversation_memories (768-d)")]
+    end
+
+    subgraph Ext["☁️ External AI Providers"]
+        SARVAM["Sarvam AI\nStreaming STT & TTS"]
+        GROQ["Groq Cloud\nopenai/gpt-oss-120b"]
+        GEMINI["Google Gemini\ngemini-embedding-2"]
+    end
+
+    PP & AP -- "HTTPS JSON / Multipart" --> MW --> REST
+    AU <-- "WSS PCM16 Audio + JSON Events" --> WS
+    WS --> VPIPE --> LG
+    REST --> BS & RAG
+    LG --> BS & RAG
+    MW --> REDIS
+    REST & BS & LG --> MONGO
+    RAG --> QDRANT
+    VPIPE <--> SARVAM
+    LG <--> GROQ
+    RAG --> GEMINI
+```
+
+| Architectural Layer | Responsibility | Key Modules |
+|---|---|---|
+| **1. Presentation & Audio** | Patient Portal, Admin Dashboard, Eucalyptus & Warm Ivory UI, GSAP choreography, Sonner toasts, Silero VAD + 16 kHz mic capture / 24 kHz playback | `frontend/app/*`, `frontend/components/*`, `public/pcm-worklet.js` |
+| **2. API & Auth Gateway** | Cookie/Bearer session validation, RBAC (`user` vs `admin`), REST endpoints, WebSocket voice upgrade, active-call capacity guard | `backend/main.py`, `backend/middleware/auth.py`, `backend/api/*.py` |
+| **3. Voice & Turn Orchestration** | Streaming STT/TTS, barge-in cancellation, deterministic intent routing, suggestion-based booking, 8 Pydantic CRUD tools, LangGraph memory | `services/orchestrator.py`, `services/intent_router.py`, `services/booking_suggestions.py`, `services/crud_tools.py` |
+| **4. RAG & Knowledge Sync** | PDF extraction/chunking, Gemini embeddings, Qdrant vector search with TTL caches, automatic Hospital Info extraction for Patient Portal | `services/rag.py`, `services/embeddings.py`, `services/vector_store.py`, `services/hospital_info.py` |
+| **5. Persistence & Vector Stores** | Transactional slot locking (`booking_slots`), durable LangGraph checkpoints, Redis sessions, Qdrant cosine collections | `database/mongodb.py`, `database/redis.py`, Qdrant |
+
+### Detailed Service & Voice Pipeline Flow
+
 ```mermaid
 flowchart TD
     subgraph Browser["🌐 Browser (Next.js Frontend)"]

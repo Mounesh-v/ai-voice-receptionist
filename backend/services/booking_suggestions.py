@@ -1,0 +1,932 @@
+"""Deterministic suggestion-based booking & reschedule state machine.
+
+Presents selectable doctor, date, time, and confirm options to the caller
+(tap OR voice) with pre-selection, an "Other" path, deterministic ordinal/
+name/date/time matching, and mid-booking info-question resume without adding
+LLM calls or bloating LangGraph checkpoints.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timedelta
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from rapidfuzz import fuzz
+
+from api.appointments import (
+    AppointmentCreate,
+    create_appointment_record,
+    get_scheduled_appointments,
+    reschedule_appointment_record,
+)
+from database.mongodb import get_db
+from database.redis import get_redis_client
+from services.appointment_tools import get_doctor_availability
+from services.crud_tools import (
+    clear_pending_action,
+    get_pending_action,
+    parse_local_datetime,
+    save_pending_action,
+)
+from services.failsafe import classify_confirmation
+from services.perf_metrics import add_metric
+from services.stt_normalization import parse_spoken_datetime
+
+logger = logging.getLogger(__name__)
+
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+DOCTOR_CACHE_TTL_S = float(os.getenv("DOCTOR_CACHE_TTL_S", "60.0"))
+BOOKING_SUGGESTION_TTL_S = int(os.getenv("BOOKING_SUGGESTION_TTL_S", "600"))
+SUGGESTION_BUILD_TIMEOUT_S = float(os.getenv("SUGGESTION_BUILD_TIMEOUT_S", "0.4"))
+
+_DOCTOR_CACHE: dict[str, Any] = {"expires_at": 0.0, "doctors": []}
+
+# ---------------------------------------------------------------------------
+# Localized templates (en-IN, hi-IN, kn-IN; other languages fall back to en-IN)
+# ---------------------------------------------------------------------------
+_TEMPLATES: dict[str, dict[str, str]] = {
+    "doctor_prompt": {
+        "en-IN": "I've selected {doctor}. You can pick another, or say 'other' to type or tell me a name.",
+        "hi-IN": "मैंने {doctor} को चुना है। आप किसी और को चुन सकते हैं, या नाम बताने के लिए 'other' कहें।",
+        "kn-IN": "ನಾನು {doctor} ಅವರನ್ನು ಆಯ್ಕೆ ಮಾಡಿದ್ದೇನೆ. ನೀವು ಬೇರೆಯವರನ್ನು ಆರಿಸಬಹುದು, ಅಥವಾ ಹೆಸರು ಹೇಳಲು 'other' ಎನ್ನಿ.",
+    },
+    "date_prompt": {
+        "en-IN": "I've selected {date} for {doctor}. Pick another date or say 'other'.",
+        "hi-IN": "{doctor} के लिए मैंने {date} चुनी है। दूसरी तारीख चुनें या 'other' कहें।",
+        "kn-IN": "{doctor} ಅವರಿಗೆ {date} ದಿನಾಂಕವನ್ನು ಆರಿಸಲಾಗಿದೆ. ಬೇರೆ ದಿನಾಂಕ ಆರಿಸಿ ಅಥವಾ 'other' ಎನ್ನಿ.",
+    },
+    "time_prompt": {
+        "en-IN": "I've selected {time} on {date} with {doctor}. Pick another slot or say 'other'.",
+        "hi-IN": "{doctor} के साथ {date} को {time} चुना है। कोई और समय चुनें या 'other' कहें।",
+        "kn-IN": "{doctor} ಅವರೊಂದಿಗೆ {date} ರಂದು {time} ಆಯ್ಕೆ ಮಾಡಲಾಗಿದೆ. ಬೇರೆ ಸಮಯ ಆರಿಸಿ ಅಥವಾ 'other' ಎನ್ನಿ.",
+    },
+    "confirm_prompt": {
+        "en-IN": "Let me confirm: {doctor} on {date} at {time}. Is that correct?",
+        "hi-IN": "पुष्टि कर लें: {doctor}, {date} को {time} बजे। क्या यह सही है?",
+        "kn-IN": "ದೃಢೀಕರಿಸಿ: {doctor}, {date} ರಂದು {time} ಕ್ಕೆ. ಇದು ಸರಿಯೇ?",
+    },
+    "other_doctor": {
+        "en-IN": "Please say or type the doctor's name you prefer.",
+        "hi-IN": "कृपया डॉक्टर का नाम बोलें या टाइप करें।",
+        "kn-IN": "ದಯವಿಟ್ಟು ನಿಮಗೆ ಬೇಕಾದ ವೈದ್ಯರ ಹೆಸರನ್ನು ಹೇಳಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+    },
+    "other_date": {
+        "en-IN": "Please say or type your preferred date.",
+        "hi-IN": "कृपया अपनी पसंदीदा तारीख बोलें या टाइप करें।",
+        "kn-IN": "ದಯವಿಟ್ಟು ನಿಮಗೆ ಬೇಕಾದ ದಿನಾಂಕವನ್ನು ಹೇಳಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+    },
+    "other_time": {
+        "en-IN": "Please say or type your preferred time.",
+        "hi-IN": "कृपया अपना पसंदीदा समय बोलें या टाइप करें।",
+        "kn-IN": "ದಯವಿಟ್ಟು ನಿಮಗೆ ಬೇಕಾದ ಸಮಯವನ್ನು ಹೇಳಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+    },
+    "ambiguous_doctor": {
+        "en-IN": "Did you mean {d1} or {d2}? Please tap or say one.",
+        "hi-IN": "क्या आपका मतलब {d1} या {d2} से था? कृपया एक चुनें।",
+        "kn-IN": "ನೀವು {d1} ಅಥವಾ {d2} ಅವರನ್ನು ಕೇಳುತ್ತಿದ್ದೀರಾ? ದಯವಿಟ್ಟು ಒಂದನ್ನು ಆರಿಸಿ.",
+    },
+    "unresolved": {
+        "en-IN": "I couldn't match that option. Please tap one of the choices or say 'other'.",
+        "hi-IN": "मैं वह विकल्प समझ नहीं पाई। कृपया दिए गए विकल्पों में से चुनें या 'other' कहें।",
+        "kn-IN": "ಆ ಆಯ್ಕೆಯನ್ನು ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಆಯ್ಕೆಗಳಲ್ಲಿ ಒಂದನ್ನು ಆರಿಸಿ ಅಥವಾ 'other' ಎನ್ನಿ.",
+    },
+    "slot_taken": {
+        "en-IN": "That slot was just booked. I've refreshed the available times with {next_time} selected.",
+        "hi-IN": "वह समय अभी बुक हो गया। मैंने उपलब्ध समय अपडेट कर दिए हैं और {next_time} चुना है।",
+        "kn-IN": "ಆ ಸಮಯ ಈಗಷ್ಟೇ ಬುಕ್ ಆಗಿದೆ. ಲಭ್ಯವಿರುವ ಸಮಯಗಳನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ ಮತ್ತು {next_time} ಆಯ್ಕೆ ಮಾಡಲಾಗಿದೆ.",
+    },
+    "resume_line": {
+        "en-IN": "Back to your booking: {summary}. Would you like to continue or change it?",
+        "hi-IN": "आपकी बुकिंग पर वापस: {summary}। क्या आप इसे आगे बढ़ाना या बदलना चाहेंगे?",
+        "kn-IN": "ನಿಮ್ಮ ಬುಕಿಂಗ್‌ಗೆ ಮರಳಿ: {summary}. ನೀವು ಮುಂದುವರಿಸಲು ಅಥವಾ ಬದಲಾಯಿಸಲು ಬಯಸುವಿರಾ?",
+    },
+    "booked_ok": {
+        "en-IN": "Your appointment with {doctor} on {date} at {time} is confirmed.",
+        "hi-IN": "{doctor} के साथ {date} को {time} बजे आपका अपॉइंटमेंट बुक हो गया है।",
+        "kn-IN": "{doctor} ಅವರೊಂದಿಗೆ {date} ರಂದು {time} ಕ್ಕೆ ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ದೃಢಪಟ್ಟಿದೆ.",
+    },
+    "rescheduled_ok": {
+        "en-IN": "Your appointment has been rescheduled to {date} at {time}.",
+        "hi-IN": "आपका अपॉइंटमेंट {date} को {time} बजे के लिए रीशेड्यूल हो गया है।",
+        "kn-IN": "ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ {date} ರಂದು {time} ಕ್ಕೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.",
+    },
+    "cancelled_ok": {
+        "en-IN": "No problem, I've cancelled that booking request. How else can I help you?",
+        "hi-IN": "ठीक है, मैंने यह बुकिंग रद्द कर दी है। मैं और क्या मदद कर सकती हूँ?",
+        "kn-IN": "ಸರಿ, ನಾನು ಈ ಬುಕಿಂಗ್ ವಿನಂತಿಯನ್ನು ರದ್ದುಗೊಳಿಸಿದ್ದೇನೆ. ಬೇರೆ ಏನು ಸಹಾಯ ಮಾಡಲಿ?",
+    },
+}
+
+
+def _tpl(key: str, lang: str, **kwargs: Any) -> str:
+    lcode = lang if lang in ("en-IN", "hi-IN", "kn-IN") else "en-IN"
+    raw = (_TEMPLATES.get(key) or {}).get(lcode) or (_TEMPLATES.get(key) or {}).get("en-IN", "")
+    return raw.format(**kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Compact Redis state (never stored in LLM messages/checkpoint)
+# ---------------------------------------------------------------------------
+
+def _state_key(conversation_id: str) -> str:
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", conversation_id or "")
+    return f"booking_sugg_state:{safe}"
+
+
+async def get_booking_state(conversation_id: str) -> Optional[dict[str, Any]]:
+    if not conversation_id:
+        return None
+    try:
+        redis = await get_redis_client()
+        raw = await redis.get(_state_key(conversation_id))
+        if not raw:
+            return None
+        data = json.loads(raw)
+        if time.time() - float(data.get("created_at") or 0) > BOOKING_SUGGESTION_TTL_S:
+            await redis.delete(_state_key(conversation_id))
+            return None
+        return data
+    except Exception as exc:
+        logger.warning("get_booking_state failed: %r", exc)
+        return None
+
+
+async def save_booking_state(conversation_id: str, state: dict[str, Any]) -> None:
+    if not conversation_id:
+        return
+    try:
+        state["created_at"] = time.time()
+        redis = await get_redis_client()
+        await redis.set(_state_key(conversation_id), json.dumps(state), ex=BOOKING_SUGGESTION_TTL_S)
+    except Exception as exc:
+        logger.warning("save_booking_state failed: %r", exc)
+
+
+async def clear_booking_state(conversation_id: str) -> None:
+    if not conversation_id:
+        return
+    try:
+        redis = await get_redis_client()
+        await redis.delete(_state_key(conversation_id))
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Cached Doctor Directory (projection + limit 5, 60s TTL)
+# ---------------------------------------------------------------------------
+
+def invalidate_doctor_cache() -> None:
+    _DOCTOR_CACHE["expires_at"] = 0.0
+    _DOCTOR_CACHE["doctors"] = []
+
+
+def _fetch_doctors_sync() -> list[dict[str, Any]]:
+    now_mono = time.monotonic()
+    if _DOCTOR_CACHE["doctors"] and now_mono < _DOCTOR_CACHE["expires_at"]:
+        return list(_DOCTOR_CACHE["doctors"])
+
+    t0 = time.perf_counter()
+    try:
+        db = get_db()
+        if db is None:
+            return []
+        rows = list(
+            db["doctors"]
+            .find(
+                {"available": True},
+                {"_id": 1, "name": 1, "specialization": 1, "qualification": 1, "experience": 1},
+            )
+            .limit(5)
+        )
+        out = [
+            {
+                "id": str(d["_id"]),
+                "name": str(d.get("name") or "").strip(),
+                "specialization": str(d.get("specialization") or "").strip(),
+                "qualification": str(d.get("qualification") or "").strip(),
+                "experience": d.get("experience"),
+            }
+            for d in rows
+            if d.get("name")
+        ]
+        _DOCTOR_CACHE["doctors"] = out
+        _DOCTOR_CACHE["expires_at"] = time.monotonic() + DOCTOR_CACHE_TTL_S
+        return list(out)
+    finally:
+        add_metric("mongo_ms", (time.perf_counter() - t0) * 1000.0)
+
+
+# ---------------------------------------------------------------------------
+# Deterministic Detectors: Mid-booking info questions, Ordinals, Other/Change
+# ---------------------------------------------------------------------------
+
+_INFO_QUESTION_RE = re.compile(
+    r"\b(hours?|timings?|open|close|fees?|cost|price|parking|location|address|"
+    r"insurance|cashless|pharmacy|medicine|qualification|experience|degree|specialty|"
+    r"specialization|where is|how much|what are|do you accept|is there)\b|"
+    r"(अस्पताल|समय|फ़ीस|फीस|पार्किंग|पता|इंश्योरेंस|फार्मेसी|योग्यता|अनुभव)|"
+    r"(ಆಸ್ಪತ್ರೆ|ಸಮಯ|ಶುಲ್ಕ|ಪಾರ್ಕಿಂಗ್|ವಿಳಾಸ|ವಿಮೆ|ಫಾರ್ಮಸಿ|ಅರ್ಹತೆ|ಅನುಭವ)",
+    re.I,
+)
+_DOCTOR_INFO_RE = re.compile(
+    r"\b(qualification|degree|experience|years|specialty|specialization)\b|"
+    r"(योग्यता|अनुभव|अर्हते|ಅನುಭವ)",
+    re.I,
+)
+_OTHER_RE = re.compile(r"^\s*(other|different|someone else|another|कोई और|दूसरा|ಬೇರೆ)\s*$", re.I)
+_CHANGE_RE = re.compile(r"\b(change|back|edit|modify|different|बदलो|बदलना|ಬದಲಾಯಿಸಿ)\b", re.I)
+
+_ORDINALS: dict[str, int] = {
+    "first": 0, "1st": 0, "one": 0, "1": 0, "first one": 0, "पहला": 0, "ಮೊದಲ": 0,
+    "second": 1, "2nd": 1, "two": 1, "2": 1, "second one": 1, "दूसरा": 1, "ಎರಡನೇ": 1,
+    "third": 2, "3rd": 2, "three": 2, "3": 2, "third one": 2, "तीसरा": 2, "ಮೂರನೇ": 2,
+    "fourth": 3, "4th": 3, "four": 3, "4": 3, "fourth one": 3,
+    "fifth": 4, "5th": 4, "five": 4, "5": 4, "fifth one": 4,
+}
+
+_SPEC_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Cardiology": ("cardiologist", "cardiology", "heart", "chest"),
+    "Dermatology": ("dermatologist", "dermatology", "skin"),
+    "Neurology": ("neurologist", "neurology", "brain", "headache"),
+    "Orthopedics": ("orthopedic", "orthopedics", "orthopaedic", "bone", "joint"),
+    "Pediatrics": ("pediatrician", "pediatrics", "child", "baby"),
+    "General Physician": ("general physician", "physician", "fever", "cold", "general"),
+}
+
+
+def is_mid_booking_info_question(text: str) -> bool:
+    """Deterministically detect an info question asked mid-booking."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    return bool(_INFO_QUESTION_RE.search(cleaned))
+
+
+def _format_time_12h(hhmm: str) -> str:
+    try:
+        hh, mm = [int(x) for x in hhmm.split(":")]
+        suffix = "AM" if hh < 12 else "PM"
+        h12 = hh % 12 or 12
+        return f"{h12}:{mm:02d} {suffix}"
+    except Exception:
+        return hhmm
+
+
+def _format_date_spoken(iso_date: str) -> str:
+    try:
+        d = date.fromisoformat(iso_date)
+        return d.strftime("%a, %b %d")
+    except Exception:
+        return iso_date
+
+
+def _extract_hhmm_slots(avail: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for s in avail.get("slots") or []:
+        if not s.get("available"):
+            continue
+        try:
+            dt = datetime.fromisoformat(s["start"]).astimezone(INDIA_TZ)
+            out.append(dt.strftime("%H:%M"))
+        except Exception:
+            continue
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Option Builders (Doctor -> Date -> Time -> Confirm)
+# ---------------------------------------------------------------------------
+
+async def _build_doctor_step(
+    transcript: str,
+    state: dict[str, Any],
+    language: str,
+) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
+    doctors = await asyncio.to_thread(_fetch_doctors_sync)
+    if not doctors:
+        return ("", state, None)
+
+    lower = (transcript or "").lower()
+    selected_doc = None
+
+    # 1. Exact or fuzzy match against caller transcript
+    best_score = 0.0
+    for d in doctors:
+        sc = fuzz.WRatio(lower, d["name"].lower())
+        if d["name"].lower() in lower:
+            selected_doc = d
+            break
+        if sc > best_score and sc >= 82.0:
+            best_score = sc
+            selected_doc = d
+
+    # 2. Single specialty/reason match
+    if selected_doc is None:
+        matched_specs = [
+            spec for spec, kws in _SPEC_KEYWORDS.items() if any(kw in lower for kw in kws)
+        ]
+        if matched_specs:
+            spec_docs = [
+                d for d in doctors
+                if any(ms.lower() in d["specialization"].lower() for ms in matched_specs)
+            ]
+            if len(spec_docs) == 1:
+                selected_doc = spec_docs[0]
+
+    # 3. Earliest availability across the top doctors (concurrent)
+    if selected_doc is None:
+        today = datetime.now(INDIA_TZ).date()
+        avails = await asyncio.gather(
+            *(asyncio.to_thread(get_doctor_availability, d["id"], today) for d in doctors[:5]),
+            return_exceptions=True,
+        )
+        for d, av in zip(doctors, avails):
+            if isinstance(av, dict) and _extract_hhmm_slots(av):
+                selected_doc = d
+                break
+        if selected_doc is None:
+            selected_doc = doctors[0]
+
+    options = [
+        {
+            "id": f"doc_{i}",
+            "label": d["name"],
+            "sublabel": d["specialization"] or "Specialist",
+            "value": d["id"],
+            "kind": "doctor",
+        }
+        for i, d in enumerate(doctors[:5])
+    ]
+    sel_opt = next((o for o in options if o["value"] == selected_doc["id"]), options[0])
+    sugg_id = uuid.uuid4().hex[:10]
+    prompt_text = _tpl("doctor_prompt", language, doctor=sel_opt["label"])
+
+    state.update({
+        "stage": "doctor",
+        "suggestion_id": sugg_id,
+        "selected_id": sel_opt["id"],
+        "offered_options": options,
+    })
+    event = {
+        "type": "booking_suggestions",
+        "suggestion_id": sugg_id,
+        "stage": "doctor",
+        "options": options,
+        "selected_id": sel_opt["id"],
+        "allow_other": True,
+        "prompt_text": prompt_text,
+    }
+    return (prompt_text, state, event)
+
+
+async def _build_date_step(
+    state: dict[str, Any],
+    language: str,
+) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
+    doc_id = state.get("doctor_id") or ""
+    doc_name = state.get("doctor_name") or "the doctor"
+    today = datetime.now(INDIA_TZ).date()
+    candidate_dates = [today + timedelta(days=i) for i in range(5)]
+
+    avails = await asyncio.gather(
+        *(asyncio.to_thread(get_doctor_availability, doc_id, d) for d in candidate_dates),
+        return_exceptions=True,
+    )
+    options: list[dict[str, Any]] = []
+    for d, av in zip(candidate_dates, avails):
+        if isinstance(av, dict):
+            slots = _extract_hhmm_slots(av)
+            if slots:
+                options.append({
+                    "id": f"date_{len(options)}",
+                    "label": _format_date_spoken(d.isoformat()),
+                    "sublabel": f"{len(slots)} slots",
+                    "value": d.isoformat(),
+                    "kind": "date",
+                })
+        if len(options) >= 5:
+            break
+
+    if not options:
+        options = [
+            {
+                "id": f"date_{i}",
+                "label": _format_date_spoken(d.isoformat()),
+                "sublabel": "Check slots",
+                "value": d.isoformat(),
+                "kind": "date",
+            }
+            for i, d in enumerate(candidate_dates[:5])
+        ]
+
+    sel_opt = options[0]
+    sugg_id = uuid.uuid4().hex[:10]
+    prompt_text = _tpl("date_prompt", language, doctor=doc_name, date=sel_opt["label"])
+
+    state.update({
+        "stage": "date",
+        "suggestion_id": sugg_id,
+        "selected_id": sel_opt["id"],
+        "offered_options": options,
+    })
+    event = {
+        "type": "booking_suggestions",
+        "suggestion_id": sugg_id,
+        "stage": "date",
+        "options": options,
+        "selected_id": sel_opt["id"],
+        "allow_other": True,
+        "prompt_text": prompt_text,
+    }
+    return (prompt_text, state, event)
+
+
+async def _build_time_step(
+    state: dict[str, Any],
+    language: str,
+    *,
+    taken_notice: bool = False,
+) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
+    doc_id = state.get("doctor_id") or ""
+    doc_name = state.get("doctor_name") or "the doctor"
+    iso_date = state.get("date") or datetime.now(INDIA_TZ).date().isoformat()
+    target_date = date.fromisoformat(iso_date)
+
+    av = await asyncio.to_thread(get_doctor_availability, doc_id, target_date)
+    hhmms = _extract_hhmm_slots(av)[:8]
+    if not hhmms:
+        # No slots left on this date -> fall back to date selection
+        return await _build_date_step(state, language)
+
+    options = [
+        {
+            "id": f"time_{i}",
+            "label": _format_time_12h(t),
+            "sublabel": _format_date_spoken(iso_date),
+            "value": t,
+            "kind": "time",
+        }
+        for i, t in enumerate(hhmms)
+    ]
+    sel_opt = options[0]
+    sugg_id = uuid.uuid4().hex[:10]
+    if taken_notice:
+        prompt_text = _tpl("slot_taken", language, next_time=sel_opt["label"])
+    else:
+        prompt_text = _tpl(
+            "time_prompt",
+            language,
+            doctor=doc_name,
+            date=_format_date_spoken(iso_date),
+            time=sel_opt["label"],
+        )
+
+    state.update({
+        "stage": "time",
+        "suggestion_id": sugg_id,
+        "selected_id": sel_opt["id"],
+        "offered_options": options,
+    })
+    event = {
+        "type": "booking_suggestions",
+        "suggestion_id": sugg_id,
+        "stage": "time",
+        "options": options,
+        "selected_id": sel_opt["id"],
+        "allow_other": True,
+        "prompt_text": prompt_text,
+    }
+    return (prompt_text, state, event)
+
+
+async def _build_confirm_step(
+    conversation_id: str,
+    state: dict[str, Any],
+    language: str,
+) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
+    doc_id = state.get("doctor_id") or ""
+    doc_name = state.get("doctor_name") or "the doctor"
+    iso_date = state.get("date") or ""
+    hhmm = state.get("time") or ""
+
+    # Verify slot is still free before presenting confirm
+    av = await asyncio.to_thread(get_doctor_availability, doc_id, date.fromisoformat(iso_date))
+    if hhmm not in _extract_hhmm_slots(av):
+        return await _build_time_step(state, language, taken_notice=True)
+
+    action_name = "reschedule_appointment" if state.get("mode") == "reschedule" else "book_appointment"
+    if action_name == "reschedule_appointment":
+        await save_pending_action(
+            conversation_id,
+            {
+                "action": "reschedule_appointment",
+                "appointment_id": state.get("appointment_id"),
+                "new_date": iso_date,
+                "new_time": hhmm,
+            },
+        )
+    else:
+        await save_pending_action(
+            conversation_id,
+            {
+                "action": "book_appointment",
+                "doctor_id": doc_id,
+                "appointment_date": iso_date,
+                "appointment_time": hhmm,
+                "department": state.get("department") or "General consultation",
+                "reason": state.get("department") or "General consultation",
+            },
+        )
+
+    sugg_id = uuid.uuid4().hex[:10]
+    options = [
+        {"id": "confirm_yes", "label": "Confirm", "sublabel": "Book slot", "value": "yes", "kind": "confirm"},
+        {"id": "confirm_change", "label": "Change time", "sublabel": "Pick another", "value": "change", "kind": "confirm"},
+        {"id": "confirm_cancel", "label": "Cancel", "sublabel": "Abort", "value": "no", "kind": "confirm"},
+    ]
+    prompt_text = _tpl(
+        "confirm_prompt",
+        language,
+        doctor=doc_name,
+        date=_format_date_spoken(iso_date),
+        time=_format_time_12h(hhmm),
+    )
+    state.update({
+        "stage": "confirm",
+        "suggestion_id": sugg_id,
+        "selected_id": "confirm_yes",
+        "offered_options": options,
+    })
+    event = {
+        "type": "booking_suggestions",
+        "suggestion_id": sugg_id,
+        "stage": "confirm",
+        "options": options,
+        "selected_id": "confirm_yes",
+        "allow_other": True,
+        "prompt_text": prompt_text,
+    }
+    return (prompt_text, state, event)
+
+
+# ---------------------------------------------------------------------------
+# Helpers for mid-booking resume & option matching
+# ---------------------------------------------------------------------------
+
+def format_resume_line(state: dict[str, Any], language: str) -> str:
+    parts: list[str] = []
+    if state.get("doctor_name"):
+        parts.append(str(state["doctor_name"]))
+    if state.get("date"):
+        parts.append(_format_date_spoken(str(state["date"])))
+    if state.get("time"):
+        parts.append(_format_time_12h(str(state["time"])))
+    summary = " on ".join(parts[:2]) + (f" at {parts[2]}" if len(parts) > 2 else "") if parts else "your appointment"
+    return _tpl("resume_line", language, summary=summary)
+
+
+def rebuild_suggestions_event(state: dict[str, Any]) -> Optional[dict[str, Any]]:
+    if not state or not state.get("offered_options"):
+        return None
+    return {
+        "type": "booking_suggestions",
+        "suggestion_id": state.get("suggestion_id"),
+        "stage": state.get("stage"),
+        "options": state.get("offered_options"),
+        "selected_id": state.get("selected_id"),
+        "allow_other": True,
+        "prompt_text": "",
+    }
+
+
+def _match_doctor_input(text: str, offered: list[dict[str, Any]], directory: list[dict[str, Any]]) -> tuple[Optional[dict[str, Any]], list[str]]:
+    lower = " ".join((text or "").lower().split())
+    # 1. Exact/substring against offered
+    for opt in offered:
+        if opt["label"].lower() in lower:
+            return ({"id": opt["value"], "name": opt["label"], "specialization": opt.get("sublabel", "")}, [])
+    # 2. Fuzzy against directory
+    scored = sorted(
+        ((d, fuzz.WRatio(lower, d["name"].lower())) for d in directory),
+        key=lambda x: x[1],
+        reverse=True,
+    )
+    if len(scored) >= 2 and scored[0][1] >= 72.0 and (scored[0][1] - scored[1][1]) <= 5.0:
+        return (None, [scored[0][0]["name"], scored[1][0]["name"]])
+    if scored and scored[0][1] >= 84.0:
+        return (scored[0][0], [])
+    return (None, [])
+
+
+# ---------------------------------------------------------------------------
+# Main Turn Handler for Suggestion Booking / Reschedule
+# ---------------------------------------------------------------------------
+
+async def handle_booking_suggestion_turn(
+    *,
+    transcript: str,
+    conversation_id: str,
+    user_id: Optional[str],
+    user_name: str,
+    user_email: str,
+    user_role: str,
+    language: str,
+    selection: Optional[dict[str, str]] = None,
+) -> Optional[dict[str, Any]]:
+    """Handle one booking/reschedule turn deterministically with selectable options.
+
+    Returns ``{"response": str, "events": list[dict]}`` or ``None`` if the turn
+    should fall through to the existing LLM CRUD flow.
+    """
+    if not conversation_id:
+        return None
+
+    state = await get_booking_state(conversation_id)
+    cleaned = (transcript or "").strip()
+
+    # Start a new suggestion flow on explicit booking/reschedule intent
+    if state is None:
+        lower = cleaned.lower()
+        is_resched = any(w in lower for w in ("reschedule", "postpone", "रीशेड्यूल", "ಬದಲಾಯಿಸಿ"))
+        is_book = any(w in lower for w in ("book", "schedule", "make an appointment", "बुक", "ಬುಕ್"))
+        if not (is_book or is_resched):
+            return None
+
+        state = {"mode": "reschedule" if is_resched else "book"}
+        if is_resched and user_id:
+            appts = await asyncio.to_thread(get_scheduled_appointments, str(user_id))
+            if not appts:
+                return None  # Let existing CRUD flow reply cleanly
+            first_appt = appts[0]
+            state["appointment_id"] = str(first_appt.get("id") or first_appt.get("_id") or "")
+            state["doctor_id"] = str(first_appt.get("doctor_id") or "")
+            state["doctor_name"] = str(first_appt.get("doctor_name") or "your doctor")
+            try:
+                prompt_text, state, ev = await asyncio.wait_for(
+                    _build_date_step(state, language),
+                    timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                )
+            except Exception:
+                return None
+            await save_booking_state(conversation_id, state)
+            return {"response": prompt_text, "events": [ev] if ev else []}
+
+        # Pre-seed date/time if caller already spoke them in the initial utterance
+        parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+        if parsed_dt.get("date"):
+            state["date"] = parsed_dt["date"]
+        if parsed_dt.get("time"):
+            state["time"] = parsed_dt["time"]
+
+        try:
+            prompt_text, state, ev = await asyncio.wait_for(
+                _build_doctor_step(cleaned, state, language),
+                timeout=SUGGESTION_BUILD_TIMEOUT_S,
+            )
+        except Exception:
+            return None
+        if not ev:
+            return None
+        await save_booking_state(conversation_id, state)
+        return {"response": prompt_text, "events": [ev]}
+
+    # Active booking_state exists:
+    stage = state.get("stage") or "doctor"
+    offered = state.get("offered_options") or []
+    events: list[dict[str, Any]] = []
+
+    # 1. Explicit UI selection event (validate suggestion_id + option_id)
+    chosen_opt: Optional[dict[str, Any]] = None
+    if selection:
+        if selection.get("suggestion_id") != state.get("suggestion_id"):
+            return None
+        opt_id = selection.get("option_id")
+        chosen_opt = next((o for o in offered if o.get("id") == opt_id), None)
+        if chosen_opt is None:
+            return {"response": _tpl("unresolved", language), "events": [rebuild_suggestions_event(state)]}
+
+    # 2. Spoken/typed "Other"
+    if chosen_opt is None and _OTHER_RE.match(cleaned):
+        key = f"other_{stage}" if stage in ("doctor", "date", "time") else "other_time"
+        ev = rebuild_suggestions_event(state)
+        return {"response": _tpl(key, language), "events": [ev] if ev else []}
+
+    # 3. Ordinal match ("first", "second", ...)
+    if chosen_opt is None:
+        norm_ord = " ".join(cleaned.lower().rstrip(".,!?").split())
+        if norm_ord in _ORDINALS:
+            idx = _ORDINALS[norm_ord]
+            if 0 <= idx < len(offered):
+                chosen_opt = offered[idx]
+
+    # 4. Mid-booking info question (only when not an explicit UI tap)
+    if chosen_opt is None and is_mid_booking_info_question(cleaned):
+        if _DOCTOR_INFO_RE.search(cleaned) and state.get("doctor_id"):
+            docs = await asyncio.to_thread(_fetch_doctors_sync)
+            doc = next((d for d in docs if d["id"] == state.get("doctor_id")), None)
+            if doc:
+                qual = doc.get("qualification") or doc.get("specialization") or "a qualified specialist"
+                exp = f" with {doc['experience']} years of experience" if doc.get("experience") else ""
+                info_ans = f"{doc['name']} is in {doc.get('specialization') or 'our hospital'} ({qual}{exp})."
+                resume = format_resume_line(state, language)
+                ev = rebuild_suggestions_event(state)
+                return {"response": f"{info_ans} {resume}", "events": [ev] if ev else []}
+        # Signal orchestrator to run normal RAG and append resume_line + re-emit suggestions
+        return {"mid_booking_rag": True, "booking_state": state}
+
+    # 5. Stage-specific resolution
+    if stage == "doctor":
+        if chosen_opt is None:
+            docs = await asyncio.to_thread(_fetch_doctors_sync)
+            matched_doc, amb = _match_doctor_input(cleaned, offered, docs)
+            if amb:
+                ev = rebuild_suggestions_event(state)
+                return {
+                    "response": _tpl("ambiguous_doctor", language, d1=amb[0], d2=amb[1]),
+                    "events": [ev] if ev else [],
+                }
+            if matched_doc:
+                state["doctor_id"] = matched_doc["id"]
+                state["doctor_name"] = matched_doc["name"]
+                state["department"] = matched_doc.get("specialization") or ""
+            elif classify_confirmation(cleaned) == "affirmative" and state.get("selected_id"):
+                chosen_opt = next((o for o in offered if o["id"] == state["selected_id"]), offered[0])
+            else:
+                ev = rebuild_suggestions_event(state)
+                return {"response": _tpl("unresolved", language), "events": [ev] if ev else []}
+
+        if chosen_opt is not None:
+            state["doctor_id"] = chosen_opt["value"]
+            state["doctor_name"] = chosen_opt["label"]
+            state["department"] = chosen_opt.get("sublabel") or ""
+
+        # Advance to date (or time if date already pre-parsed)
+        try:
+            if state.get("date"):
+                prompt_text, state, ev = await asyncio.wait_for(_build_time_step(state, language), timeout=SUGGESTION_BUILD_TIMEOUT_S)
+            else:
+                prompt_text, state, ev = await asyncio.wait_for(_build_date_step(state, language), timeout=SUGGESTION_BUILD_TIMEOUT_S)
+        except Exception:
+            await clear_booking_state(conversation_id)
+            return None
+        await save_booking_state(conversation_id, state)
+        return {"response": prompt_text, "events": [ev] if ev else []}
+
+    if stage == "date":
+        if chosen_opt is None:
+            parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+            if parsed_dt.get("date"):
+                state["date"] = parsed_dt["date"]
+                if parsed_dt.get("time"):
+                    state["time"] = parsed_dt["time"]
+            elif classify_confirmation(cleaned) == "affirmative" and state.get("selected_id"):
+                chosen_opt = next((o for o in offered if o["id"] == state["selected_id"]), offered[0])
+            else:
+                ev = rebuild_suggestions_event(state)
+                return {"response": _tpl("unresolved", language), "events": [ev] if ev else []}
+
+        if chosen_opt is not None:
+            state["date"] = chosen_opt["value"]
+
+        try:
+            if state.get("time"):
+                prompt_text, state, ev = await asyncio.wait_for(
+                    _build_confirm_step(conversation_id, state, language),
+                    timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                )
+            else:
+                prompt_text, state, ev = await asyncio.wait_for(
+                    _build_time_step(state, language),
+                    timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                )
+        except Exception:
+            await clear_booking_state(conversation_id)
+            return None
+        await save_booking_state(conversation_id, state)
+        return {"response": prompt_text, "events": [ev] if ev else []}
+
+    if stage == "time":
+        if chosen_opt is None:
+            parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+            if parsed_dt.get("time"):
+                state["time"] = parsed_dt["time"]
+            elif classify_confirmation(cleaned) == "affirmative" and state.get("selected_id"):
+                chosen_opt = next((o for o in offered if o["id"] == state["selected_id"]), offered[0])
+            else:
+                ev = rebuild_suggestions_event(state)
+                return {"response": _tpl("unresolved", language), "events": [ev] if ev else []}
+
+        if chosen_opt is not None:
+            state["time"] = chosen_opt["value"]
+
+        try:
+            prompt_text, state, ev = await asyncio.wait_for(
+                _build_confirm_step(conversation_id, state, language),
+                timeout=SUGGESTION_BUILD_TIMEOUT_S,
+            )
+        except Exception:
+            await clear_booking_state(conversation_id)
+            return None
+        await save_booking_state(conversation_id, state)
+        return {"response": prompt_text, "events": [ev] if ev else []}
+
+    if stage == "confirm":
+        if chosen_opt is not None:
+            val = chosen_opt.get("value")
+            conf_kind = "affirmative" if val == "yes" else ("correction" if val == "change" else "negative")
+        else:
+            conf_kind = "correction" if _CHANGE_RE.search(cleaned) else classify_confirmation(cleaned)
+
+        if conf_kind == "negative":
+            await clear_booking_state(conversation_id)
+            await clear_pending_action(conversation_id)
+            return {
+                "response": _tpl("cancelled_ok", language),
+                "events": [{"type": "booking_suggestions_clear"}],
+            }
+
+        if conf_kind == "correction":
+            parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+            if parsed_dt.get("date"):
+                state["date"] = parsed_dt["date"]
+            if parsed_dt.get("time"):
+                state["time"] = parsed_dt["time"]
+                prompt_text, state, ev = await _build_confirm_step(conversation_id, state, language)
+            else:
+                state.pop("time", None)
+                prompt_text, state, ev = await _build_time_step(state, language)
+            await save_booking_state(conversation_id, state)
+            return {"response": prompt_text, "events": [ev] if ev else []}
+
+        if conf_kind == "affirmative":
+            pending = await get_pending_action(conversation_id)
+            if not pending:
+                prompt_text, state, ev = await _build_confirm_step(conversation_id, state, language)
+                await save_booking_state(conversation_id, state)
+                return {"response": prompt_text, "events": [ev] if ev else []}
+
+            doc_id = state.get("doctor_id") or ""
+            iso_date = state.get("date") or ""
+            hhmm = state.get("time") or ""
+            try:
+                parsed_start = parse_local_datetime(iso_date, hhmm)
+                if state.get("mode") == "reschedule":
+                    await asyncio.to_thread(
+                        reschedule_appointment_record,
+                        appointment_id=str(state.get("appointment_id") or ""),
+                        new_start=parsed_start,
+                        user_id=str(user_id),
+                        role=user_role,
+                    )
+                    resp = _tpl("rescheduled_ok", language, date=_format_date_spoken(iso_date), time=_format_time_12h(hhmm))
+                else:
+                    payload = AppointmentCreate(
+                        doctor_id=doc_id,
+                        service=state.get("department") or "General consultation",
+                        appointment_start=parsed_start,
+                        reason=state.get("department") or "General consultation",
+                    )
+                    await asyncio.to_thread(
+                        create_appointment_record,
+                        payload=payload,
+                        user_id=str(user_id),
+                        customer_name=user_name or "Patient",
+                        customer_email=user_email or "",
+                    )
+                    resp = _tpl(
+                        "booked_ok",
+                        language,
+                        doctor=state.get("doctor_name") or "the doctor",
+                        date=_format_date_spoken(iso_date),
+                        time=_format_time_12h(hhmm),
+                    )
+                await clear_booking_state(conversation_id)
+                await clear_pending_action(conversation_id)
+                return {"response": resp, "events": [{"type": "booking_suggestions_clear"}]}
+            except HTTPException as exc:
+                if exc.status_code == 409:
+                    # Slot taken between selection and confirm -> offer fresh time options
+                    prompt_text, state, ev = await _build_time_step(state, language, taken_notice=True)
+                    await save_booking_state(conversation_id, state)
+                    return {"response": prompt_text, "events": [ev] if ev else []}
+                await clear_booking_state(conversation_id)
+                await clear_pending_action(conversation_id)
+                return {
+                    "response": exc.detail or _tpl("unresolved", language),
+                    "events": [{"type": "booking_suggestions_clear"}],
+                }
+
+        ev = rebuild_suggestions_event(state)
+        return {"response": _tpl("unresolved", language), "events": [ev] if ev else []}
+
+    return None

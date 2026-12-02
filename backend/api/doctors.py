@@ -12,6 +12,7 @@ from middleware.auth import (
     require_authenticated_user,
     require_admin
 )
+from services.booking_suggestions import invalidate_doctor_cache
 from services.stt_normalization import refresh_hospital_keyterms
 
 router = APIRouter(
@@ -105,6 +106,7 @@ def create_doctor(
     ).isoformat()
 
     doctors.insert_one(doctor)
+    invalidate_doctor_cache()
     refresh_hospital_keyterms()
 
     doctor.pop("_id", None)

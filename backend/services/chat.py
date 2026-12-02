@@ -24,6 +24,7 @@ from services.perf_metrics import (
     record_llm_call,
     reset_groq_http_client,
 )
+from services.rate_limiter import get_capacity_state
 from services.rag import retrieve_business_context
 
 
@@ -183,25 +184,31 @@ async def stream_response(
 
         try:
             active_llm = _get_chat_llm()
-            async with asyncio.timeout(GROQ_VOICE_TIMEOUT_SECONDS):
-                async for chunk in active_llm.astream(lc_messages):
-                    now_ms = (time.perf_counter() - llm_t0) * 1000.0
-                    if first_tok_ms is None:
-                        first_tok_ms = now_ms
-                    u = extract_usage_from_message(chunk)
-                    if u:
-                        last_usage = u
-                    # Only yield actual speech content; reasoning_content in additional_kwargs is ignored.
-                    content = chunk.content if isinstance(chunk.content, str) else ""
-                    if content:
-                        if first_content_ms is None:
-                            first_content_ms = now_ms
-                            m = get_turn_metrics()
-                            if m is not None:
-                                m.llm_first_token_ms = first_tok_ms
-                                m.llm_first_content_token_ms = first_content_ms
-                        yielded_any = True
-                        yield content
+            async with get_capacity_state().acquire_llm_budget(estimated_tokens=550):
+                async with asyncio.timeout(GROQ_VOICE_TIMEOUT_SECONDS):
+                    async for chunk in active_llm.astream(lc_messages):
+                        now_ms = (time.perf_counter() - llm_t0) * 1000.0
+                        if first_tok_ms is None:
+                            first_tok_ms = now_ms
+                        u = extract_usage_from_message(chunk)
+                        if u:
+                            last_usage = u
+                        # Only yield actual speech content; reasoning_content in additional_kwargs is ignored.
+                        content = chunk.content if isinstance(chunk.content, str) else ""
+                        if content:
+                            if first_content_ms is None:
+                                first_content_ms = now_ms
+                                m = get_turn_metrics()
+                                if m is not None:
+                                    m.llm_first_token_ms = first_tok_ms
+                                    m.llm_first_content_token_ms = first_content_ms
+                            yielded_any = True
+                            yield content
+
+            if last_usage:
+                total_tok = int(last_usage.get("prompt_tokens", 0)) + int(last_usage.get("completion_tokens", 0))
+                if total_tok > 0:
+                    get_capacity_state().record_actual_tokens(total_tok, estimated_tokens=550)
 
             total_ms = (time.perf_counter() - llm_t0) * 1000.0
             record_llm_call(

@@ -50,7 +50,7 @@ QDRANT_PREFER_GRPC = os.getenv("QDRANT_PREFER_GRPC", "True").lower() in ("true",
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
-SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "priya")
+SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "ishita")
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -80,9 +80,11 @@ MEMORY_SUMMARY_TRIGGER_TOKENS = int(
     os.getenv("MEMORY_SUMMARY_TRIGGER_TOKENS", "1800")
 )
 
+from limits_config import HISTORY_WINDOW_MESSAGES
+
 # Maximum number of recent messages kept verbatim in the context.
 MEMORY_RECENT_MESSAGES = int(
-    os.getenv("MEMORY_RECENT_MESSAGES", "6")
+    os.getenv("MEMORY_RECENT_MESSAGES", str(HISTORY_WINDOW_MESSAGES))
 )
 
 # Maximum number of long-term facts kept per user.

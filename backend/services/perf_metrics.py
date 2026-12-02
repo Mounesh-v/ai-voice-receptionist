@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable, Optional, TypeVar
 import httpx
 
 from config import GROQ_RETRY_AFTER_SHORT_MAX_S, GROQ_VOICE_TIMEOUT_SECONDS
+from services.rate_limiter import get_capacity_state
 
 logger = logging.getLogger("perf_metrics")
 
@@ -338,9 +339,14 @@ async def invoke_groq_with_429_guard(
     for attempt in range(2):
         t0 = time.perf_counter()
         try:
-            res = await asyncio.wait_for(coro_factory(), timeout=eff_timeout)
+            async with get_capacity_state().acquire_llm_budget(estimated_tokens=600):
+                res = await asyncio.wait_for(coro_factory(), timeout=eff_timeout)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             usage = extract_usage_from_message(res)
+            if usage:
+                total_tok = int(usage.get("prompt_tokens", 0)) + int(usage.get("completion_tokens", 0))
+                if total_tok > 0:
+                    get_capacity_state().record_actual_tokens(total_tok, estimated_tokens=600)
             record_llm_call(
                 elapsed_ms,
                 role=role,
@@ -395,6 +401,8 @@ async def _on_groq_response(response: httpx.Response) -> None:
 
     rl: dict[str, str] = {}
     for k in (
+        "x-ratelimit-limit-requests",
+        "x-ratelimit-limit-tokens",
         "x-ratelimit-remaining-requests",
         "x-ratelimit-remaining-tokens",
         "x-ratelimit-reset-requests",
@@ -406,6 +414,7 @@ async def _on_groq_response(response: httpx.Response) -> None:
             rl[k] = v
     if rl:
         m.groq_ratelimit = rl
+        get_capacity_state().update_from_headers(rl)
 
 
 def make_groq_async_client(timeout_seconds: Optional[float] = None) -> httpx.AsyncClient:

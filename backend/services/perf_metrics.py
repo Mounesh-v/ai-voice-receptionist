@@ -45,13 +45,16 @@ class TurnMetrics:
     mongo_ms: float = 0.0
 
     embedding_ms: float = 0.0
+    embedding_cache_hit: bool = False
     qdrant_search_ms: float = 0.0
+    rag_cache_hit: bool = False
     rag_embedding_ms: float = 0.0
     rag_qdrant_search_ms: float = 0.0
     memory_embedding_ms: float = 0.0
     memory_qdrant_search_ms: float = 0.0
     memory_search_ms: float = 0.0
     memory_search_timed_out: bool = False
+    shared_embed_task: Any = field(default=None, repr=False)
 
     llm_first_token_ms: Optional[float] = None
     llm_first_content_token_ms: Optional[float] = None
@@ -87,7 +90,9 @@ class TurnMetrics:
             "redis_ms": round(self.redis_ms, 2),
             "mongo_ms": round(self.mongo_ms, 2),
             "embedding_ms": round(self.embedding_ms, 2),
+            "embedding_cache_hit": self.embedding_cache_hit,
             "qdrant_search_ms": round(self.qdrant_search_ms, 2),
+            "rag_cache_hit": self.rag_cache_hit,
             "rag_embedding_ms": round(self.rag_embedding_ms, 2),
             "rag_qdrant_search_ms": round(self.rag_qdrant_search_ms, 2),
             "memory_embedding_ms": round(self.memory_embedding_ms, 2),

@@ -161,12 +161,13 @@ def search_relevant(
     user_id: str,
     query: str,
     limit: int | None = None,
+    query_vector: list[float] | None = None,
 ) -> list[str]:
     """Return past-conversation snippets relevant to ``query`` (sync).
 
-    Only searches this user's own exchanges. Failure -> [].
+    Uses the turn's shared ``query_vector``; never triggers its own embedding call.
     """
-    if not semantic_enabled() or not query.strip():
+    if not semantic_enabled() or not query.strip() or not query_vector:
         return []
 
     if _is_degraded():
@@ -179,11 +180,7 @@ def search_relevant(
         from qdrant_client import models
 
         top_k = limit or MEMORY_SEMANTIC_TOP_K
-        t_emb0 = time.perf_counter()
-        vector = generate_embeddings([query])[0]
-        emb_ms = (time.perf_counter() - t_emb0) * 1000.0
-        add_metric("memory_embedding_ms", emb_ms)
-        add_metric("embedding_ms", emb_ms)
+        vector = query_vector
 
         t_qd0 = time.perf_counter()
         result = qdrant_client.query_points(

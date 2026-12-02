@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     """Initialize all clients and warm external connections once at startup."""
     from config import GROQ_API_KEY, GROQ_MODEL, RAG_DEFAULT_BUSINESS_ID
     from database.redis import get_redis_client
-    from services.embeddings import generate_embeddings
+    from services.embeddings import generate_embeddings, pre_warm_faq_embeddings
     from services.memory import semantic
     from services.orchestrator import _get_graph
     from services.vector_store import init_vector_store, search_chunks
@@ -74,6 +74,7 @@ async def lifespan(app: FastAPI):
         except Exception as error:
             print("Memory collection warmup failed:", repr(error))
         try:
+            pre_warm_faq_embeddings()
             vec = generate_embeddings(["warmup"])[0]
             if RAG_DEFAULT_BUSINESS_ID:
                 search_chunks(vec, RAG_DEFAULT_BUSINESS_ID, limit=1)

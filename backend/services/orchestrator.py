@@ -301,8 +301,23 @@ async def load_memory(state: TurnState) -> dict:
         and not _is_simple_social_message(transcript)
         and _fast_route(transcript) != "crud"
     ):
+        async def _run_semantic():
+            m = get_turn_metrics()
+            shared_task = getattr(m, "shared_embed_task", None) if m is not None else None
+            if shared_task is not None:
+                vec = await asyncio.shield(shared_task)
+            else:
+                from services.embeddings import embed_query_cached
+                vec = await asyncio.to_thread(embed_query_cached, transcript)
+            return await asyncio.to_thread(
+                semantic_memory.search_relevant,
+                user_id,
+                transcript,
+                query_vector=vec,
+            )
+
         semantic_task = asyncio.create_task(asyncio.wait_for(
-            asyncio.to_thread(semantic_memory.search_relevant, user_id, transcript),
+            _run_semantic(),
             timeout=MEMORY_SEARCH_TIMEOUT_MS / 1000.0,
         ))
         memory_tasks.append(("semantic", semantic_task))
@@ -864,6 +879,20 @@ async def run_turn_stream(
         metrics, own_token = start_turn_metrics(conversation_id=str(conversation_id))
 
     try:
+        # Start shared query embedding concurrently as soon as transcript arrives
+        # (only when the turn may need RAG or semantic memory).
+        clean_t = (transcript or "").strip()
+        if (
+            clean_t
+            and metrics.shared_embed_task is None
+            and not _is_simple_social_message(clean_t)
+            and _fast_route(clean_t) != "crud"
+        ):
+            from services.embeddings import embed_query_cached
+            metrics.shared_embed_task = asyncio.create_task(
+                asyncio.to_thread(embed_query_cached, clean_t)
+            )
+
         graph = _get_graph()
 
         initial: TurnState = {
@@ -946,6 +975,20 @@ async def run_turn(
         metrics, own_token = start_turn_metrics(conversation_id=str(conversation_id))
 
     try:
+        # Start shared query embedding concurrently as soon as transcript arrives
+        # (only when the turn may need RAG or semantic memory).
+        clean_t = (transcript or "").strip()
+        if (
+            clean_t
+            and metrics.shared_embed_task is None
+            and not _is_simple_social_message(clean_t)
+            and _fast_route(clean_t) != "crud"
+        ):
+            from services.embeddings import embed_query_cached
+            metrics.shared_embed_task = asyncio.create_task(
+                asyncio.to_thread(embed_query_cached, clean_t)
+            )
+
         graph = _get_graph()
 
         initial: TurnState = {

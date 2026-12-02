@@ -116,13 +116,15 @@ QDRANT_MEMORY_COLLECTION_NAME = os.getenv(
 # ---------------------------------------------------------------
 # Hard timeouts for optional external calls (milliseconds)
 # ---------------------------------------------------------------
-MEMORY_SEARCH_TIMEOUT_MS = int(os.getenv("MEMORY_SEARCH_TIMEOUT_MS", "600"))
+MEMORY_SEARCH_TIMEOUT_MS = int(os.getenv("MEMORY_SEARCH_TIMEOUT_MS", "350"))
 MEMORY_MONGO_TIMEOUT_MS = int(os.getenv("MEMORY_MONGO_TIMEOUT_MS", "600"))
 RAG_EMBEDDING_TIMEOUT_MS = int(os.getenv("RAG_EMBEDDING_TIMEOUT_MS", "800"))
 QDRANT_SEARCH_TIMEOUT_MS = int(os.getenv("QDRANT_SEARCH_TIMEOUT_MS", "600"))
 QDRANT_CLIENT_TIMEOUT_SECONDS = float(os.getenv("QDRANT_CLIENT_TIMEOUT_SECONDS", "2.0"))
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))
 RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "300"))
+EMBEDDING_CACHE_MAXSIZE = int(os.getenv("EMBEDDING_CACHE_MAXSIZE", "2000"))
+EMBEDDING_CACHE_TTL_SECONDS = int(os.getenv("EMBEDDING_CACHE_TTL_SECONDS", "3600"))
 
 # ---------------------------------------------------------------
 # Failsafe, STT quality heuristics & confirmation policy

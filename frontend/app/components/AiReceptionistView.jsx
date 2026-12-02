@@ -796,33 +796,30 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-6 sm:flex-row sm:items-center">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-900">
-              AI Voice Receptionist
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-              <Sparkles className="h-3 w-3" />
-              Live Interactive
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Speak naturally to book appointments, ask for doctor information, or enquire about hospital services.
+          <h2 className="text-lg font-medium text-foreground">
+            Voice Receptionist
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Speak or type to book appointments, check doctor availability, or ask hospital questions
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium ${
               isSessionActive
-                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                : "bg-slate-100 text-slate-600 border border-slate-200"
+                ? "border-emerald-700/20 bg-emerald-50 text-emerald-800"
+                : "border-border bg-background text-muted"
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
-                isSessionActive ? "bg-emerald-500 animate-pulse" : "bg-slate-400"
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                isSessionActive ? "bg-emerald-600" : "bg-muted"
               }`}
             />
             {connectionStatus}
@@ -832,15 +829,15 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
       {/* Main Interactive Stage */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Column: Voice Visualizer & Controls */}
-        <div className="lg:col-span-5 flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-linear-to-b from-white to-slate-50 p-8 shadow-xs text-center">
+        {/* Left Column: Voice Console & Controls */}
+        <div className="flex flex-col items-center justify-between rounded-2xl border border-border bg-card p-6 text-center sm:p-8 lg:col-span-5">
           {/* Language selector: choose before starting */}
-          <div className="mb-6 w-full text-left">
+          <div className="w-full text-left">
             <label
               htmlFor="voice-language"
-              className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"
+              className="flex items-center gap-2 text-xs font-medium text-text"
             >
-              <Languages className="h-3.5 w-3.5" />
+              <Languages className="h-4 w-4 text-muted" strokeWidth={1.5} aria-hidden="true" />
               Conversation language
             </label>
 
@@ -849,7 +846,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               value={language}
               onChange={(e) => handleLanguageChange(e.target.value)}
               disabled={languageLocked}
-              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:outline-hidden disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+              className="mt-2 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             >
               {LANGUAGES.map((item) => (
                 <option key={item.code} value={item.code}>
@@ -858,101 +855,111 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               ))}
             </select>
 
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-xs text-muted">
               {languageLocked
-                ? "End the conversation to change the language."
-                : "Choose before you start. The assistant listens and replies in this language."}
+                ? "End the call to switch languages"
+                : "Select before starting the call"}
             </p>
           </div>
 
-          {/* Waveform Visualization Box */}
-          <div className="flex h-20 w-full items-center justify-center gap-1.5 px-4">
-            {[40, 65, 85, 45, 95, 60, 100, 75, 50, 90, 70, 85, 40, 60].map(
-              (height, idx) => (
+          {/* Acoustic Indicator & Primary Mic Control */}
+          <div className="my-6 flex w-full flex-col items-center">
+            <div className="flex h-12 w-full items-center justify-center gap-1.5 px-4" aria-hidden="true">
+              {[36, 58, 82, 48, 92, 64, 100, 72, 52, 86, 68, 44].map((height, idx) => (
                 <div
                   key={idx}
-                  className={`w-1.5 rounded-full transition-all duration-200 ${
+                  className={`w-1 rounded-full transition-colors duration-200 ${
                     isSessionActive
                       ? assistantState === "speaking"
-                        ? "bg-indigo-600 animate-pulse"
-                        : "bg-blue-600"
-                      : "bg-slate-200"
+                        ? "bg-accent mic-bar"
+                        : "bg-foreground/70"
+                      : "bg-border"
                   }`}
                   style={{
                     height: isSessionActive
-                      ? `${Math.max(12, height * (assistantState ? 0.9 : 0.6))}%`
-                      : "12%",
+                      ? `${Math.max(16, height * (assistantState ? 0.9 : 0.55))}%`
+                      : "16%",
+                    animationDelay: assistantState === "speaking" ? `${idx * 65}ms` : undefined,
                   }}
                 />
-              )
-            )}
-          </div>
-
-          {/* Timer Display */}
-          <p className="mt-3 font-mono text-sm font-bold text-slate-600">
-            {formatTimer(duration)}
-          </p>
-
-          {/* Circular Mic Button */}
-          <div className="relative mt-6 flex items-center justify-center">
-            {isSessionActive && (
-              <span className="absolute h-28 w-28 rounded-full bg-blue-500/20 animate-ping pointer-events-none" />
-            )}
-            <button
-              onClick={isSessionActive ? endSession : startSession}
-              aria-label={isSessionActive ? "Stop Voice" : "Start Voice"}
-              className={`relative z-10 flex h-24 w-24 items-center justify-center rounded-full text-white shadow-xl transition-all duration-300 hover:scale-105 active:scale-95 ${
-                isSessionActive
-                  ? assistantState === "thinking"
-                    ? "bg-amber-500 shadow-amber-500/30"
-                    : assistantState === "speaking"
-                    ? "bg-indigo-600 shadow-indigo-600/30"
-                    : "bg-red-500 shadow-red-500/30"
-                  : "bg-blue-600 shadow-blue-600/30 hover:bg-blue-700"
-              }`}
-            >
-              {isSessionActive ? (
-                assistantState === "speaking" ? (
-                  <Volume2 className="h-10 w-10 animate-bounce" />
-                ) : (
-                  <MicOff className="h-10 w-10" />
-                )
-              ) : (
-                <Mic className="h-10 w-10" />
-              )}
-            </button>
-          </div>
-
-          {/* Status Label */}
-          <p className="mt-5 font-bold text-slate-900">
-            {isSessionActive
-              ? assistantState === "thinking"
-                ? "MediVoice is thinking..."
-                : assistantState === "speaking"
-                ? "MediVoice is speaking..."
-                : "Listening... speak now"
-              : "Click to Start Voice Conversation"}
-          </p>
-          <p className="mt-1 max-w-xs text-xs text-slate-500">
-            {isSessionActive
-              ? "Press the button again when you want to conclude the conversation."
-              : "Continuous multilingual voice streaming with Sarvam AI speech recognition."}
-          </p>
-
-          {/* Error notification */}
-          {error && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700 border border-red-200">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              ))}
             </div>
-          )}
+
+            <p className="mt-3 font-mono text-sm font-medium tabular-nums text-text">
+              {formatTimer(duration)}
+            </p>
+
+            {/* Circular Mic Button */}
+            <div className="relative mt-5 flex items-center justify-center">
+              {isSessionActive && !assistantState && (
+                <span
+                  aria-hidden="true"
+                  className="mic-pulse pointer-events-none absolute h-24 w-24 rounded-full border border-accent/40"
+                />
+              )}
+              <button
+                type="button"
+                onClick={isSessionActive ? endSession : startSession}
+                aria-label={isSessionActive ? "Stop voice session" : "Start voice session"}
+                className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 active:scale-[0.98] ${
+                  isSessionActive
+                    ? assistantState === "thinking"
+                      ? "bg-[#b45309]"
+                      : assistantState === "speaking"
+                      ? "bg-accent"
+                      : "bg-[#b91c1c] hover:bg-[#991b1b]"
+                    : "bg-accent hover:bg-[#09565e]"
+                }`}
+              >
+                {isSessionActive ? (
+                  assistantState === "speaking" ? (
+                    <Volume2 className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
+                  ) : assistantState === "thinking" ? (
+                    <Loader2 className="h-8 w-8 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <MicOff className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
+                  )
+                ) : (
+                  <Mic className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {/* Live Status Label (distinguishable without color alone) */}
+            <div className="mt-4 min-h-10" role="status" aria-live="polite">
+              <p className="text-sm font-medium text-foreground">
+                {isSessionActive
+                  ? assistantState === "thinking"
+                    ? "Thinking — processing your request"
+                    : assistantState === "speaking"
+                    ? "Speaking — tap or speak to interrupt"
+                    : "Listening — speak naturally"
+                  : "Ready to start voice call"}
+              </p>
+              <p className="mt-1 max-w-xs text-xs text-muted">
+                {isSessionActive
+                  ? "Tap the button to end the call"
+                  : "Supports English and 10 Indian languages"}
+              </p>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 flex w-full items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-left text-xs text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
 
           {/* Quick Prompts */}
-          <div className="mt-8 w-full border-t border-slate-200/80 pt-5 text-left">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Sample queries:
+          <div className="w-full border-t border-border pt-4 text-left">
+            <p className="text-xs font-medium text-muted">
+              Sample requests
             </p>
-            <div className="mt-2.5 space-y-1.5">
+            <div className="mt-2 space-y-1.5">
               {[
                 "I want to book an appointment with a Cardiologist.",
                 "Who are the general physicians available on Monday?",
@@ -960,10 +967,11 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               ].map((query, i) => (
                 <button
                   key={i}
+                  type="button"
                   onClick={() => setTextInput(query)}
-                  className="w-full text-left rounded-lg bg-slate-100/80 px-3 py-2 text-xs text-slate-700 transition hover:bg-blue-50 hover:text-blue-700"
+                  className="w-full rounded-lg border border-transparent bg-background px-3 py-2 text-left text-xs text-text transition-colors hover:border-border hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  "{query}"
+                  {query}
                 </button>
               ))}
             </div>
@@ -971,26 +979,26 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
         </div>
 
         {/* Right Column: Live Conversation Transcript */}
-        <div className="lg:col-span-7 flex h-[580px] flex-col rounded-2xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex h-[560px] flex-col rounded-2xl border border-border bg-card lg:col-span-7">
           {/* Chat Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-blue-600">
-                <Bot className="h-4 w-4" />
+          <div className="flex items-center justify-between border-b border-border px-6 py-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-background text-accent">
+                <Bot className="h-[18px] w-[18px]" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">
-                  Live Conversation Transcript
+                <h3 className="text-sm font-medium text-foreground">
+                  Conversation transcript
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Real-time speech-to-text dialogue & AI response
+                <p className="text-xs text-muted">
+                  Live speech and text dialogue
                 </p>
               </div>
             </div>
           </div>
 
           {/* Messages Stream */}
-          <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" aria-live="polite">
             {messages.map((msg) => {
               const isAi = msg.sender === "ai";
               return (
@@ -1001,26 +1009,30 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                   }`}
                 >
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
                       isAi
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "bg-slate-800 text-white"
+                        ? "bg-accent text-white"
+                        : "bg-primary text-white"
                     }`}
                   >
-                    {isAi ? <Bot className="h-4 w-4" /> : <User className="h-4 w-4" />}
+                    {isAi ? (
+                      <Bot className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <User className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    )}
                   </div>
 
                   <div
-                    className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    className={`max-w-[82%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
                       isAi
-                        ? "bg-slate-100 text-slate-900 rounded-tl-none border border-slate-200/60"
-                        : "bg-blue-600 text-white rounded-tr-none shadow-xs"
+                        ? "border border-border bg-background text-foreground"
+                        : "bg-primary text-white"
                     }`}
                   >
                     <p>{msg.text}</p>
                     <span
-                      className={`mt-1 block text-[10px] ${
-                        isAi ? "text-slate-400" : "text-blue-100"
+                      className={`mt-1 block font-mono text-[11px] tabular-nums ${
+                        isAi ? "text-muted" : "text-slate-300"
                       }`}
                     >
                       {msg.time}
@@ -1032,38 +1044,37 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
             {/* Currently spoken live user transcript */}
             {currentTranscript && (
-              <div className="flex items-start gap-3 justify-end">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-white text-xs">
-                  <User className="h-4 w-4" />
+              <div className="flex items-start justify-end gap-3">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white">
+                  <User className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                 </div>
-                <div className="max-w-[80%] rounded-2xl rounded-tr-none bg-blue-500/80 px-4 py-3 text-sm text-white italic">
+                <div className="max-w-[82%] rounded-xl bg-primary/85 px-4 py-2.5 text-sm text-white">
                   <span>{currentTranscript}</span>
-                  <span className="ml-1 inline-block h-2 w-2 rounded-full bg-white animate-pulse" />
                 </div>
               </div>
             )}
 
             {/* Streaming AI Text */}
             {streamingAiText && (
-              <div className="flex items-start gap-3 justify-start">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xs">
-                  <Bot className="h-4 w-4" />
+              <div className="flex items-start justify-start gap-3">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+                  <Bot className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                 </div>
-                <div className="max-w-[80%] rounded-2xl rounded-tl-none border border-slate-200/60 bg-slate-100 px-4 py-3 text-sm leading-relaxed text-slate-900">
+                <div className="max-w-[82%] rounded-xl border border-border bg-background px-4 py-2.5 text-sm leading-relaxed text-foreground">
                   <p>{streamingAiText}</p>
                 </div>
               </div>
             )}
 
-            {/* AI Thinking / Processing Indicator */}
+            {/* AI Thinking Indicator */}
             {assistantState === "thinking" && !streamingAiText && (
-              <div className="flex items-start gap-3 justify-start">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xs">
-                  <Bot className="h-4 w-4" />
+              <div className="flex items-start justify-start gap-3">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+                  <Bot className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                 </div>
-                <div className="rounded-2xl rounded-tl-none border border-slate-200/60 bg-slate-100 px-4 py-3 text-sm text-slate-600 flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span className="text-xs font-medium">MediVoice is processing...</span>
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-medium text-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Processing request</span>
                 </div>
               </div>
             )}
@@ -1076,10 +1087,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             <div
               role="region"
               aria-label={`Booking options for ${bookingSuggestions.stage}`}
-              className="border-t border-slate-100 bg-blue-50/40 px-4 py-3 motion-safe:transition-all"
+              className="border-t border-border bg-background px-4 py-3 transition-colors"
             >
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Select {bookingSuggestions.stage} (tap or say it)
+              <p className="mb-2 text-xs font-medium text-muted">
+                Select {bookingSuggestions.stage} — tap an option or speak it
               </p>
               <div className="flex flex-wrap gap-2">
                 {bookingSuggestions.options.map((opt) => {
@@ -1091,17 +1102,17 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                       onClick={() => handleSelectSuggestion(opt)}
                       aria-pressed={isSelected}
                       aria-label={`${opt.label}${opt.sublabel ? `, ${opt.sublabel}` : ""}${isSelected ? " (pre-selected)" : ""}`}
-                      className={`rounded-xl border px-3 py-2 text-left text-xs motion-safe:transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         isSelected
-                          ? "border-blue-600 bg-blue-600 text-white shadow-xs"
-                          : "border-slate-200 bg-white text-slate-800 hover:border-blue-400 hover:bg-blue-50"
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-card text-foreground hover:border-accent hover:bg-surface-raised"
                       }`}
                     >
-                      <span className="block font-semibold">{opt.label}</span>
+                      <span className="block font-medium">{opt.label}</span>
                       {opt.sublabel && (
                         <span
-                          className={`block text-[10px] ${
-                            isSelected ? "text-blue-100" : "text-slate-500"
+                          className={`block text-[11px] ${
+                            isSelected ? "text-teal-100" : "text-muted"
                           }`}
                         >
                           {opt.sublabel}
@@ -1119,7 +1130,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                     }}
                     aria-expanded={showOtherInput}
                     aria-label="Enter another option"
-                    className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 motion-safe:transition hover:border-blue-400 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="rounded-lg border border-dashed border-border bg-card px-3 py-2 text-xs font-medium text-text transition-colors hover:border-accent hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Other
                   </button>
@@ -1133,14 +1144,14 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                     type="text"
                     value={otherText}
                     onChange={(e) => setOtherText(e.target.value)}
-                    placeholder={`Type preferred ${bookingSuggestions.stage}...`}
+                    placeholder={`Type ${bookingSuggestions.stage}`}
                     aria-label={`Type preferred ${bookingSuggestions.stage}`}
-                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                    className="h-9 flex-1 rounded-lg border border-border bg-card px-3 text-xs text-foreground focus:border-accent focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!otherText.trim()}
-                    className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="h-9 rounded-lg bg-accent px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#09565e] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Send
                   </button>
@@ -1152,26 +1163,27 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
           {/* Message Input Footer - ALWAYS ACTIVE AND ACCESSIBLE */}
           <form
             onSubmit={handleSendText}
-            className="border-t border-slate-100 p-4 bg-slate-50/50 rounded-b-2xl"
+            className="rounded-b-2xl border-t border-border bg-background p-4"
           >
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Type your response or question (or speak anytime)..."
-                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                placeholder="Type a message or speak anytime"
+                aria-label="Message input"
+                className="h-10 flex-1 rounded-lg border border-border bg-card px-3.5 text-sm text-foreground transition-colors focus:border-accent focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!textInput.trim() || sendingText}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-40"
-                title="Send message"
+                aria-label="Send message"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition-colors hover:bg-[#09565e] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {sendingText ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
                 ) : (
-                  <Send className="h-4 w-4" />
+                  <Send className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 )}
               </button>
             </div>

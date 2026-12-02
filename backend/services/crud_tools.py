@@ -742,7 +742,7 @@ async def run_crud_agent_turn(
         model=GROQ_MODEL,
         api_key=GROQ_API_KEY,
         temperature=0.2,
-        max_tokens=200,
+        max_tokens=160,
         reasoning_effort=GROQ_REASONING_EFFORT,
         http_async_client=_CRUD_HTTP_CLIENT,
         request_timeout=GROQ_VOICE_TIMEOUT_SECONDS,

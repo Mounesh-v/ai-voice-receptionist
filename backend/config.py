@@ -15,7 +15,7 @@ DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 GROQ_REASONING_EFFORT = os.getenv("GROQ_REASONING_EFFORT", "low").strip()
-CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "160"))
+CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "120"))
 GROQ_VOICE_TIMEOUT_SECONDS = float(os.getenv("GROQ_VOICE_TIMEOUT_SECONDS", "6.0"))
 GROQ_MAX_RETRIES = int(os.getenv("GROQ_MAX_RETRIES", "0"))
 GROQ_RETRY_AFTER_SHORT_MAX_S = float(os.getenv("GROQ_RETRY_AFTER_SHORT_MAX_S", "2.0"))
@@ -50,7 +50,7 @@ QDRANT_PREFER_GRPC = os.getenv("QDRANT_PREFER_GRPC", "True").lower() in ("true",
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
-SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "neha")
+SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "priya")
 
 
 def _env_flag(name: str, default: bool) -> bool:

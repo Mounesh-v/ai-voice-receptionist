@@ -83,6 +83,10 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   // Live (not yet final) user transcript, if the backend sends partials.
   const [currentTranscript, setCurrentTranscript] = useState("");
   const [streamingAiText, setStreamingAiText] = useState("");
+  const [bookingSuggestions, setBookingSuggestions] = useState(null);
+  const [showOtherInput, setShowOtherInput] = useState(false);
+  const [otherText, setOtherText] = useState("");
+  const otherInputRef = useRef(null);
 
   // Turn tracking to drop stale messages/deltas after barge-in.
   const activeTurnIdRef = useRef(null);
@@ -580,6 +584,18 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               setAssistantState(null);
             }
 
+            if (data.type === "booking_suggestions" && Array.isArray(data.options)) {
+              setBookingSuggestions(data);
+              setShowOtherInput(false);
+              setOtherText("");
+            }
+
+            if (data.type === "booking_suggestions_clear") {
+              setBookingSuggestions(null);
+              setShowOtherInput(false);
+              setOtherText("");
+            }
+
             if (data.type === "error") {
               setStreamingAiText("");
               setError(data.message || "Voice service error occurred.");
@@ -637,7 +653,36 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
     }
   }
 
+  function handleSelectSuggestion(option) {
+    const socket = socketRef.current;
+    if (!bookingSuggestions || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(
+      JSON.stringify({
+        type: "select_option",
+        suggestion_id: bookingSuggestions.suggestion_id,
+        option_id: option.id,
+      }),
+    );
+    setBookingSuggestions(null);
+    setShowOtherInput(false);
+    setOtherText("");
+  }
+
+  function handleOtherSubmit(e) {
+    e.preventDefault();
+    const val = otherText.trim();
+    const socket = socketRef.current;
+    if (!val || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: "text_input", text: val }));
+    setBookingSuggestions(null);
+    setShowOtherInput(false);
+    setOtherText("");
+  }
+
   function cleanup() {
+    setBookingSuggestions(null);
+    setShowOtherInput(false);
+    setOtherText("");
     if (bargeInTimerRef.current) {
       clearTimeout(bargeInTimerRef.current);
       bargeInTimerRef.current = null;
@@ -1025,6 +1070,84 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
             <div ref={chatBottomRef} />
           </div>
+
+          {/* Selectable Booking Suggestion Chips */}
+          {bookingSuggestions && bookingSuggestions.options?.length > 0 && (
+            <div
+              role="region"
+              aria-label={`Booking options for ${bookingSuggestions.stage}`}
+              className="border-t border-slate-100 bg-blue-50/40 px-4 py-3 motion-safe:transition-all"
+            >
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Select {bookingSuggestions.stage} (tap or say it)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {bookingSuggestions.options.map((opt) => {
+                  const isSelected = opt.id === bookingSuggestions.selected_id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectSuggestion(opt)}
+                      aria-pressed={isSelected}
+                      aria-label={`${opt.label}${opt.sublabel ? `, ${opt.sublabel}` : ""}${isSelected ? " (pre-selected)" : ""}`}
+                      className={`rounded-xl border px-3 py-2 text-left text-xs motion-safe:transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        isSelected
+                          ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                          : "border-slate-200 bg-white text-slate-800 hover:border-blue-400 hover:bg-blue-50"
+                      }`}
+                    >
+                      <span className="block font-semibold">{opt.label}</span>
+                      {opt.sublabel && (
+                        <span
+                          className={`block text-[10px] ${
+                            isSelected ? "text-blue-100" : "text-slate-500"
+                          }`}
+                        >
+                          {opt.sublabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {bookingSuggestions.allow_other && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOtherInput(true);
+                      setTimeout(() => otherInputRef.current?.focus(), 0);
+                    }}
+                    aria-expanded={showOtherInput}
+                    aria-label="Enter another option"
+                    className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 motion-safe:transition hover:border-blue-400 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Other
+                  </button>
+                )}
+              </div>
+
+              {showOtherInput && (
+                <form onSubmit={handleOtherSubmit} className="mt-2.5 flex items-center gap-2">
+                  <input
+                    ref={otherInputRef}
+                    type="text"
+                    value={otherText}
+                    onChange={(e) => setOtherText(e.target.value)}
+                    placeholder={`Type preferred ${bookingSuggestions.stage}...`}
+                    aria-label={`Type preferred ${bookingSuggestions.stage}`}
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!otherText.trim()}
+                    className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Send
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Message Input Footer - ALWAYS ACTIVE AND ACCESSIBLE */}
           <form

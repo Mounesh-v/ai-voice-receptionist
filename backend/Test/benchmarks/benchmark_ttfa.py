@@ -69,6 +69,11 @@ UTTERANCES: list[dict[str, str]] = [
         "lang": "en-IN",
         "text": "Where is the pharmacy located and what are the consultation fees?",
     },
+    {
+        "name": "novel_uncached",
+        "lang": "en-IN",
+        "text": "Do you offer wheelchair assistance and ambulance pickup near the main gate?",
+    },
 ]
 
 STAGE_FIELDS = [
@@ -77,8 +82,12 @@ STAGE_FIELDS = [
     "intent_llm_ms",
     "checkpoint_load_ms",
     "checkpoint_save_ms",
+    "checkpoint_save_complete_ms",
     "redis_ms",
     "mongo_ms",
+    "tool_exec_ms",
+    "graph_transition_ms",
+    "tool_to_tts_handoff_ms",
     "embedding_ms",
     "qdrant_search_ms",
     "rag_embedding_ms",
@@ -94,6 +103,9 @@ STAGE_FIELDS = [
     "groq_429s",
     "tts_first_audio_ms",
     "ttfa_ms",
+    "end_of_speech_to_first_audio_ms",
+    "text_done_ms",
+    "last_audio_ms",
     "total_ms",
 ]
 
@@ -125,7 +137,14 @@ class _Tee(io.TextIOBase):
         self.orig.flush()
 
 
-def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int = 2) -> dict:
+def run_benchmark(
+    label: str,
+    out_path: str | None,
+    runs: int = 5,
+    stt_runs: int = 2,
+    pace_seconds: float = 20.0,
+) -> dict:
+    import time as _pace_time
     records: list[dict] = []
 
     with TestClient(app) as client:
@@ -171,9 +190,14 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
                             audio_bytes = 0
                             ai_text = ""
                             ws_err = False
+                            query_text = (
+                                f"{item['text']} (case {run_idx})"
+                                if item["name"] == "novel_uncached"
+                                else item["text"]
+                            )
                             with redirect_stdout(tee):
                                 ws.send_text(
-                                    json.dumps({"type": "text_input", "text": item["text"]})
+                                    json.dumps({"type": "text_input", "text": query_text})
                                 )
                                 while True:
                                     msg = ws.receive()
@@ -201,13 +225,16 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
                             perf["run"] = run_idx
                             perf["audio_bytes"] = audio_bytes
                             perf["response_len"] = len(ai_text)
+                            perf["succeeded"] = audio_bytes > 0 and not ws_err
                             records.append(perf)
                             print(
                                 f"[{item['name']:20s}] run={run_idx} lang={lang} route={perf.get('route','?'):14s} "
-                                f"ttfa={perf.get('ttfa_ms')}ms intent_llm={perf.get('intent_llm_ms')}ms "
-                                f"llm_gen={perf.get('llm_generation_ms')}ms 429s={perf.get('groq_429s',0)} "
-                                f"tts_first={perf.get('tts_first_audio_ms')}ms audio={audio_bytes}B"
+                                f"ttfa={perf.get('ttfa_ms')}ms text_done={perf.get('text_done_ms')}ms "
+                                f"last_audio={perf.get('last_audio_ms')}ms llm_gen={perf.get('llm_generation_ms')}ms "
+                                f"429s={perf.get('groq_429s',0)} audio={audio_bytes}B"
                             )
+                            if pace_seconds > 0 and (perf.get("llm_calls_count") or 0) > 0:
+                                _pace_time.sleep(pace_seconds)
                 except Exception as exc:
                     ws_failed = True
                     print(f"[BENCH] WS session failed for {lang}: {exc!r}")
@@ -311,11 +338,14 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
                             perf["lang"] = "en-IN"
                             perf["run"] = idx
                             perf["audio_bytes"] = audio_bytes
+                            perf["succeeded"] = audio_bytes > 0
                             records.append(perf)
                             print(
                                 f"[{'real_audio_stt':20s}] run={idx} stt_ms={perf.get('stt_ms')}ms "
-                                f"ttfa={perf.get('ttfa_ms')}ms audio={audio_bytes}B"
+                                f"ttfa={perf.get('ttfa_ms')}ms eos_to_audio={perf.get('end_of_speech_to_first_audio_ms')}ms audio={audio_bytes}B"
                             )
+                            if pace_seconds > 0:
+                                _pace_time.sleep(pace_seconds)
                 except Exception as exc:
                     print(f"[BENCH] Real-audio STT run {idx} skipped/failed: {exc!r}")
 
@@ -328,12 +358,52 @@ def run_benchmark(label: str, out_path: str | None, runs: int = 5, stt_runs: int
             "p95": percentile(vals, 95),
         }
 
-    print(f"\n=== {label.upper()} SUMMARY (p50 / p95 ms) ===")
+    total_turns = len(records)
+    succeeded_turns = sum(1 for r in records if (r.get("audio_bytes") or 0) > 0)
+    success_rate = round((succeeded_turns / total_turns) * 100.0, 2) if total_turns else 0.0
+
+    per_turn_type: dict[str, dict] = {}
+    for r in records:
+        per_turn_type.setdefault(r.get("name", "unknown"), []).append(r)
+
+    per_type_summary: dict[str, dict] = {}
+    for tname, trows in per_turn_type.items():
+        tsucc = sum(1 for x in trows if (x.get("audio_bytes") or 0) > 0)
+        ttfa_vals = [float(x["ttfa_ms"]) for x in trows if x.get("ttfa_ms") is not None]
+        eos_vals = [float(x["end_of_speech_to_first_audio_ms"]) for x in trows if x.get("end_of_speech_to_first_audio_ms") is not None]
+        td_vals = [float(x["text_done_ms"]) for x in trows if x.get("text_done_ms") is not None]
+        la_vals = [float(x["last_audio_ms"]) for x in trows if x.get("last_audio_ms") is not None]
+        per_type_summary[tname] = {
+            "count": len(trows),
+            "success_rate_pct": round((tsucc / len(trows)) * 100.0, 2),
+            "ttfa_p50_ms": percentile(ttfa_vals, 50),
+            "ttfa_p95_ms": percentile(ttfa_vals, 95),
+            "eos_to_first_audio_p50_ms": percentile(eos_vals, 50),
+            "text_done_p50_ms": percentile(td_vals, 50),
+            "last_audio_p50_ms": percentile(la_vals, 50),
+        }
+
+    print(f"\n=== {label.upper()} SUMMARY (p50 / p95 ms) | success_rate={success_rate}% ({succeeded_turns}/{total_turns}) ===")
     for field, stats in summary.items():
         if stats["count"]:
-            print(f"  {field:28s}: p50={stats['p50']}  p95={stats['p95']}  (n={stats['count']})")
+            print(f"  {field:32s}: p50={stats['p50']}  p95={stats['p95']}  (n={stats['count']})")
 
-    payload = {"label": label, "records": records, "summary": summary}
+    print("\n--- Per Turn Type ---")
+    for tname, ts in per_type_summary.items():
+        print(
+            f"  {tname:22s}: ok={ts['success_rate_pct']}% ttfa_p50={ts['ttfa_p50_ms']}ms "
+            f"text_done_p50={ts['text_done_p50_ms']}ms last_audio_p50={ts['last_audio_p50_ms']}ms (n={ts['count']})"
+        )
+
+    payload = {
+        "label": label,
+        "success_rate_pct": success_rate,
+        "succeeded_turns": succeeded_turns,
+        "total_turns": total_turns,
+        "records": records,
+        "summary": summary,
+        "per_turn_type": per_type_summary,
+    }
     if out_path:
         Path(out_path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
         print(f"\nSaved {out_path}")
@@ -346,5 +416,6 @@ if __name__ == "__main__":
     parser.add_argument("--out", default="Test/baseline_metrics.json")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--stt-runs", type=int, default=2)
+    parser.add_argument("--pace-seconds", type=float, default=20.0)
     args = parser.parse_args()
-    run_benchmark(args.label, args.out, runs=args.runs, stt_runs=args.stt_runs)
+    run_benchmark(args.label, args.out, runs=args.runs, stt_runs=args.stt_runs, pace_seconds=args.pace_seconds)

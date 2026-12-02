@@ -67,7 +67,7 @@ export function Sidebar({
       return (
         <button
           key={item.key}
-          className={`flex min-h-11 w-full items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors border-transparent text-[#C7D6D0] hover:bg-white/8 hover:text-white ${
+          className={`flex min-h-11 w-full items-center gap-3 rounded-md border-l-2 px-3 text-sm transition-colors border-transparent text-white/75 hover:bg-white/10 hover:text-white ${
             showLabels ? "" : "justify-center px-0"
           }`}
           onClick={() => {
@@ -90,7 +90,7 @@ export function Sidebar({
         className={`flex min-h-11 items-center gap-3 rounded-lg border-l-2 px-3 text-sm transition-colors ${
           active
             ? "border-[#2A7B67] bg-[#27483E] font-medium text-white"
-            : "border-transparent text-[#C7D6D0] hover:bg-[#27483E]/60 hover:text-white"
+            : "border-transparent text-white/75 hover:bg-white/10 hover:text-white"
         } ${showLabels ? "" : "justify-center px-0"}`}
         href={item.href}
         onClick={onNavigate}
@@ -105,7 +105,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Hospital administration"
-      className={`flex h-full flex-col bg-surface-sidebar text-white ${
+      className={`flex h-full flex-col bg-[#1C352D] text-white ${
         isMobile ? "w-full" : isCollapsed ? "w-[76px]" : "w-64"
       }`}
     >
@@ -114,7 +114,7 @@ export function Sidebar({
           showLabels ? "gap-3 px-5" : "justify-center px-2"
         }`}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-white">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#2A7B67] text-white">
           <Stethoscope aria-hidden="true" size={18} strokeWidth={1.5} />
         </span>
         {showLabels && (

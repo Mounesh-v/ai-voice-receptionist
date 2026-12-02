@@ -31,11 +31,11 @@ from services.perf_metrics import (
     start_turn_metrics,
 )
 from services.sentence_buffer import SentenceBuffer
-from services.speech_to_text import create_stt_client
+from services.speech_to_text import SarvamSTT
 from services.stt_normalization import normalize_transcript
 from services.text_to_speech import (
     SAMPLE_RATE,
-    create_tts_client,
+    StreamingSpeech,
 )
 # For the Memory saving Feature 
 from starlette.concurrency import run_in_threadpool
@@ -169,12 +169,12 @@ async def voice(websocket: WebSocket):
     try:
         stt_mode = "transcribe" if selected_language == "en-IN" else "codemix"
 
-        async with create_stt_client(
+        async with SarvamSTT(
             language_code=selected_language,
             mode=stt_mode,
-        ) as stt, create_tts_client(selected_language) as tts:
+        ) as stt, StreamingSpeech(selected_language) as tts:
 
-            print(f"Connected to STT ({type(stt).__name__}) + TTS ({type(tts).__name__})")
+            print("Connected to Sarvam STT + TTS")
 
             # Open the TTS socket now (background) so the first reply
             # does not pay connect + configure on the critical path.

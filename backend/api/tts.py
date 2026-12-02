@@ -13,17 +13,13 @@ class TTSRequest(BaseModel):
         min_length=1,
         description="Text to convert into speech"
     )
-    language_code: str = Field(
-        default="en-IN",
-        description="BCP-47 language code (e.g. en-IN, hi-IN, od-IN)"
-    )
 
 
 @router.post("/tts")
 async def text_to_speech(request: TTSRequest):
 
     try:
-        audio = await generate_speech(request.text, language_code=request.language_code)
+        audio = await generate_speech(request.text)
 
         return Response(
             content=audio,

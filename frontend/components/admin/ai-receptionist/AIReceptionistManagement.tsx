@@ -261,7 +261,7 @@ export function AIReceptionistManagement() {
             </p>
             <Link
               className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#E6F2EE] px-3 py-1.5 text-xs font-medium text-[#2A7B67] transition-colors hover:bg-[#2A7B67] hover:text-white"
-              href="/admin/settings#emergency-contacts"
+              href="/admin/knowledge-base#emergency-contacts"
             >
               Configure emergency contacts
               <ChevronRight aria-hidden="true" size={14} />

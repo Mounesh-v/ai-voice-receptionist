@@ -17,6 +17,7 @@ import { DocumentPreview } from "@/components/admin/knowledge-base/DocumentPrevi
 import { DocumentTable } from "@/components/admin/knowledge-base/DocumentTable";
 import { DocumentUpload } from "@/components/admin/knowledge-base/DocumentUpload";
 import { KnowledgeBaseOverview } from "@/components/admin/knowledge-base/KnowledgeBaseOverview";
+import { EmergencyContactsSettings } from "@/components/admin/settings/EmergencyContactsSettings";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { tactilePressProps } from "@/lib/gsap";
 import { toast } from "sonner";
@@ -444,6 +445,8 @@ export function KnowledgeBaseManagement() {
         lastUpdated={latestUpdated ? formatDate(latestUpdated) : "No documents"}
         qdrantEnabled={qdrantEnabled}
       />
+
+      <EmergencyContactsSettings />
 
       {uploadOpen && (
         <DocumentUpload

@@ -226,6 +226,11 @@ async def voice(websocket: WebSocket):
 
                                         await persist_message("user", user_text)
                                         await turn_queue.put((user_text, selected_language, 0.0, None))
+                                elif payload.get("type") == "speech_start":
+                                    if speech_started_at is None:
+                                        speech_started_at = time.perf_counter()
+                                elif payload.get("type") == "speech_end":
+                                    await stt.flush()
                             except json.JSONDecodeError:
                                 pass
 

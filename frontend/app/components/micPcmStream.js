@@ -9,8 +9,26 @@
  * rejects mismatched rates) and downsamples inside the worklet.
  * This is a separate AudioContext from the playback one in VoiceRecorder.
  */
-export async function startPcmStream(stream, onChunk) {
-  const ctx = new AudioContext();
+export async function startPcmStream(stream, onChunk, options = {}) {
+  const externalCtx = options.audioContext || null;
+  const ctx = externalCtx || new AudioContext();
+
+  const track = stream.getAudioTracks()[0];
+  if (track && typeof track.getSettings === "function") {
+    const settings = track.getSettings();
+    console.info("[Audio] Applied mic settings:", {
+      echoCancellation: settings.echoCancellation,
+      noiseSuppression: settings.noiseSuppression,
+      autoGainControl: settings.autoGainControl,
+      channelCount: settings.channelCount,
+      sampleRate: settings.sampleRate,
+    });
+    if (settings.echoCancellation === false) {
+      console.warn(
+        "[Audio] echoCancellation was requested but is NOT active on this track; speaker echo may trigger false barge-in.",
+      );
+    }
+  }
 
   await ctx.audioWorklet.addModule("/pcm-worklet.js");
 
@@ -47,6 +65,8 @@ export async function startPcmStream(stream, onChunk) {
       // Already disconnected.
     }
 
-    await ctx.close().catch(() => {});
+    if (!externalCtx) {
+      await ctx.close().catch(() => {});
+    }
   };
 }

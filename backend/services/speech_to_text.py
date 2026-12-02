@@ -100,6 +100,12 @@ class SarvamSTT:
             sample_rate=STT_SAMPLE_RATE,   # must match the connect() sample_rate
         )
 
+    async def flush(self) -> None:
+        """Signal Sarvam STT to finalize any buffered audio immediately."""
+        if self._ws is not None:
+            with contextlib.suppress(Exception):
+                await self._ws.flush()
+
     async def events(self):
         """Async generator of normalised events (see module docstring)."""
         while self._ws is not None:

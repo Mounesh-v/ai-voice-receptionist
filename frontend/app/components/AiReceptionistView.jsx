@@ -17,6 +17,7 @@ import { apiRequest } from "../../lib/api";
 // Adjust this path if your project layout differs. The file is
 // frontend/app/components/micPcmStream.js ("@/" maps to the frontend root).
 import { startPcmStream } from "@/app/components/micPcmStream";
+import { VAD_CONFIG } from "@/app/components/vadConfig";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
 
@@ -86,6 +87,12 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   // Turn tracking to drop stale messages/deltas after barge-in.
   const activeTurnIdRef = useRef(null);
   const interruptedTurnIdsRef = useRef(new Set());
+
+  // Client-side Silero VAD gating state.
+  const vadRef = useRef(null);
+  const vadActiveRef = useRef(false);
+  const vadSpeakingRef = useRef(false);
+  const prePadChunksRef = useRef([]);
 
   // Stops the 16 kHz PCM mic stream (AudioWorklet) started for STT.
   const stopMicRef = useRef(null);
@@ -356,6 +363,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true,
+              channelCount: 1,
             },
           });
 
@@ -367,13 +375,80 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
           }
 
           streamRef.current = stream;
+          const sharedAudioCtx = ensureAudioContext();
 
-          // Stream 16 kHz PCM16 frames (what Sarvam STT expects).
-          const stopMic = await startPcmStream(stream, (pcm) => {
-            if (socket.readyState === WebSocket.OPEN) {
-              socket.send(pcm);
+          // Optional client-side Silero VAD (gates noise/silence before STT).
+          vadActiveRef.current = false;
+          vadSpeakingRef.current = false;
+          prePadChunksRef.current = [];
+          if (VAD_CONFIG.enableClientVad) {
+            try {
+              const { MicVAD } = await import("@ricky0123/vad-web");
+              const vad = await MicVAD.new({
+                getStream: async () => stream,
+                positiveSpeechThreshold: VAD_CONFIG.positiveSpeechThreshold,
+                negativeSpeechThreshold: VAD_CONFIG.negativeSpeechThreshold,
+                minSpeechFrames: VAD_CONFIG.minSpeechFrames,
+                redemptionFrames: VAD_CONFIG.redemptionFrames,
+                preSpeechPadFrames: VAD_CONFIG.preSpeechPadFrames,
+                onSpeechStart: () => {
+                  vadSpeakingRef.current = true;
+                  if (socket.readyState === WebSocket.OPEN) {
+                    for (const padPcm of prePadChunksRef.current) {
+                      socket.send(padPcm);
+                    }
+                    prePadChunksRef.current = [];
+                    socket.send(
+                      JSON.stringify({
+                        type: "speech_start",
+                        timestamp_ms: Date.now(),
+                        turn_id: activeTurnIdRef.current,
+                      }),
+                    );
+                  }
+                },
+                onSpeechEnd: () => {
+                  vadSpeakingRef.current = false;
+                  if (socket.readyState === WebSocket.OPEN) {
+                    socket.send(
+                      JSON.stringify({
+                        type: "speech_end",
+                        timestamp_ms: Date.now(),
+                        turn_id: activeTurnIdRef.current,
+                      }),
+                    );
+                  }
+                },
+              });
+              if (isCurrentSocket(socket)) {
+                vad.start();
+                vadRef.current = vad;
+                vadActiveRef.current = true;
+              } else {
+                vad.destroy();
+              }
+            } catch (vadErr) {
+              console.warn("[VAD] Silero VAD unavailable, falling back to raw PCM stream:", vadErr);
+              vadActiveRef.current = false;
             }
-          });
+          }
+
+          // Stream 16 kHz PCM16 frames on the shared AudioContext for AEC.
+          const stopMic = await startPcmStream(
+            stream,
+            (pcm) => {
+              if (socket.readyState !== WebSocket.OPEN) return;
+              if (!vadActiveRef.current || vadSpeakingRef.current) {
+                socket.send(pcm);
+              } else {
+                // Keep ~preSpeechPadFrames (~200ms = 2-3 100ms chunks) for onset padding.
+                const buf = prePadChunksRef.current;
+                buf.push(pcm);
+                if (buf.length > 3) buf.shift();
+              }
+            },
+            { audioContext: sharedAudioCtx },
+          );
 
           // Session ended while the audio worklet was loading.
           if (!isCurrentSocket(socket)) {
@@ -512,6 +587,18 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   }
 
   function cleanup() {
+    if (vadRef.current) {
+      try {
+        vadRef.current.destroy();
+      } catch {
+        // Ignore VAD cleanup errors.
+      }
+      vadRef.current = null;
+    }
+    vadActiveRef.current = false;
+    vadSpeakingRef.current = false;
+    prePadChunksRef.current = [];
+
     // Stop the PCM capture (worklet + its AudioContext).
     if (stopMicRef.current) {
       stopMicRef.current();

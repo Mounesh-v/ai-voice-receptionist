@@ -343,45 +343,117 @@ async def load_memory(state: TurnState) -> dict:
     }
 
 
+import random
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from services.crud_tools import get_pending_action, run_crud_agent_turn
-from services.intent_router import analyze_user_intent
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
+SOCIAL_REPLIES: dict[str, dict[str, list[str]]] = {
+    "greeting": {
+        "en-IN": [
+            "Hello! How can I assist you with our hospital services or appointments today?",
+            "Hi there! Welcome to the hospital reception. How may I help you?",
+        ],
+        "hi-IN": [
+            "नमस्ते! मैं अस्पताल की सेवाओं या अपॉइंटमेंट में आपकी कैसे मदद कर सकती हूँ?",
+            "नमस्कार! आपका स्वागत है। बताइए, मैं आपकी क्या सहायता कर सकती हूँ?",
+        ],
+        "kn-IN": [
+            "ನಮಸ್ಕಾರ! ಆಸ್ಪತ್ರೆಯ ಸೇವೆಗಳು ಅಥವಾ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬಗ್ಗೆ ನಾನು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?",
+            "ಹಲೋ! ಆಸ್ಪತ್ರೆಯ ಸ್ವಾಗತ ಕೇಂದ್ರಕ್ಕೆ ಸ್ವಾಗತ. ನಾನು ನಿಮಗೆ ಏನು ಸಹಾಯ ಮಾಡಲಿ?",
+        ],
+    },
+    "thanks": {
+        "en-IN": [
+            "You're welcome! Let me know if there is anything else I can help you with.",
+            "Happy to help! Feel free to ask if you need anything else.",
+        ],
+        "hi-IN": [
+            "आपका स्वागत है! अगर आपको और कोई सहायता चाहिए तो बताइए।",
+            "खुशी हुई मदद करके! कुछ और पूछना हो तो बताइए।",
+        ],
+        "kn-IN": [
+            "ಧನ್ಯವಾದಗಳು! ನಿಮಗೆ ಬೇರೆ ಏನಾದರೂ ಸಹಾಯ ಬೇಕಾದರೆ ತಿಳಿಸಿ.",
+            "ಸಂತೋಷ! ಇನ್ನೇನಾದರೂ ಸಹಾಯ ಬೇಕಿದ್ದರೆ ಕೇಳಿ.",
+        ],
+    },
+    "bye": {
+        "en-IN": [
+            "Goodbye! Take care and have a great day.",
+            "Thank you for calling. Have a wonderful day ahead!",
+        ],
+        "hi-IN": [
+            "अलविदा! अपना ध्यान रखें और आपका दिन शुभ हो।",
+            "कॉल करने के लिए धन्यवाद। आपका दिन शुभ हो!",
+        ],
+        "kn-IN": [
+            "ಹೋಗಿ ಬನ್ನಿ! ನಿಮ್ಮ ಆರೋಗ್ಯದ ಕಾಳಜಿ ವಹಿಸಿ, ಶುಭ ದಿನ.",
+            "ಕರೆ ಮಾಡಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು. ನಿಮಗೆ ಶುಭ ದಿನವಾಗಲಿ!",
+        ],
+    },
+}
+
+_SOCIAL_EXACT_MAP: dict[str, str] = {
+    # Greetings
+    "hello": "greeting", "hi": "greeting", "hey": "greeting",
+    "hi there": "greeting", "hello there": "greeting",
+    "good morning": "greeting", "good afternoon": "greeting", "good evening": "greeting",
+    "namaste": "greeting", "namaskar": "greeting", "namaskara": "greeting",
+    "नमस्ते": "greeting", "नमस्कार": "greeting", "हेलो": "greeting",
+    "ನಮಸ್ಕಾರ": "greeting", "ಹಲೋ": "greeting", "నమస్కారం": "greeting", "హలో": "greeting",
+    # Thanks
+    "thanks": "thanks", "thank you": "thanks", "thank you very much": "thanks",
+    "thanks a lot": "thanks", "ok thanks": "thanks", "okay thanks": "thanks",
+    "dhanyavaad": "thanks", "dhanyawad": "thanks", "shukriya": "thanks",
+    "dhanyavadagalu": "thanks", "dhanyavaadagalu": "thanks",
+    "धन्यवाद": "thanks", "शुक्रिया": "thanks",
+    "ಧನ್ಯವಾದಗಳು": "thanks", "ಧನ್ಯವಾದ": "thanks", "ವಂದನೆಗಳು": "thanks",
+    # Bye
+    "bye": "bye", "goodbye": "bye", "see you": "bye", "good night": "bye",
+    "alvida": "bye", "अलविदा": "bye", "ಹೋಗಿ ಬರುತ್ತೇನೆ": "bye",
+}
+
+
+def _classify_social(text: str) -> str | None:
+    cleaned = " ".join(text.lower().strip().rstrip(".,!?।॥").split())
+    return _SOCIAL_EXACT_MAP.get(cleaned)
 
 
 def _is_simple_social_message(text: str) -> bool:
     """Only match exact, unambiguous social messages."""
-    cleaned = " ".join(
-        text.lower().strip().rstrip(".,!?").split()
-    )
-
-    social_messages = {
-        "hello", "hi", "hey", "hi there", "hello there",
-        "good morning", "good afternoon", "good evening", "good night",
-        "thanks", "thank you", "thank you very much", "thanks a lot",
-        "ok thanks", "okay thanks",
-        "bye", "goodbye", "see you",
-        "namaste", "नमस्ते", "ನಮಸ್ಕಾರ", "నమస్కారం",
-        "ಹಲೋ", "హలో", "धन्यवाद", "ಧನ್ಯವಾದಗಳು",
-    }
-
-    return cleaned in social_messages
+    return _classify_social(text) is not None
 
 
 _FAST_CRUD_PATTERNS = (
     re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
     re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
-    re.compile(r"\b(available|availability|slots?)\b.*\b(doctor|cardiologist|dermatologist|neurologist|orthopedic|pediatrician|physician|dr\.?)\b", re.I),
-    re.compile(r"\b(doctor|cardiologist|dermatologist|neurologist|orthopedic|pediatrician|physician|dr\.?)\b.*\b(available|availability|slots?)\b", re.I),
+    re.compile(
+        r"\b(available|availability|slots?|timings?|schedule)\b.*\b"
+        r"(doctors?|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(doctors?|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b"
+        r".*\b(available|availability|slots?|timings?|schedule)\b",
+        re.I,
+    ),
     re.compile(r"\b(my appointments?|check my appointment|appointment status)\b", re.I),
+    # Hindi & Kannada appointment / doctor availability keywords
+    re.compile(r"(अपॉइंटमेंट|बुक|रद्द|कैंसल|रीशेड्यूल|डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
+    re.compile(r"(ಅಪಾಯಿಂಟ್|ಬುಕ್|ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ|ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
 )
 
 _FAST_RAG_PATTERNS = (
-    re.compile(r"\b(visiting hours|opd timings?|emergency department|pharmacy|consultation fees?|parking|canteen|icu|hospital address|location)\b", re.I),
+    re.compile(
+        r"\b(visiting hours|opd timings?|emergency department|pharmacy|consultation fees?|"
+        r"parking|canteen|icu|hospital address|location)\b",
+        re.I,
+    ),
+    re.compile(r"(अस्पताल|समय|इमरजेंसी|दवाखाना|फ़ीस|फीस|पता)"),
+    re.compile(r"(ಆಸ್ಪತ್ರೆ|ಸಮಯ|ತುರ್ತು|ಫಾರ್ಮಸಿ|ಶುಲ್ಕ|ವಿಳಾಸ)"),
 )
 
 
@@ -399,12 +471,11 @@ def _fast_route(text: str) -> str | None:
 
 
 async def decide_route(state: TurnState) -> dict:
-    """Route requests while avoiding unnecessary intent LLM calls."""
+    """Deterministic router without an extra intent-classifier LLM hop."""
 
     t_intent0 = time.perf_counter()
     transcript = state.get("transcript") or ""
     conversation_id = str(state.get("conversation_id") or "")
-    history = state.get("messages") or []
 
     # Check existing workflow state first - run appointment and pending
     # reads concurrently since they are independent.
@@ -422,10 +493,8 @@ async def decide_route(state: TurnState) -> dict:
         and existing_appointment.stage in APPOINTMENT_ACTIVE_STAGES
     )
 
-    pending_crud = pending_result
-
     # Existing appointment/CRUD workflows take priority.
-    if pending_crud or appointment_active:
+    if pending_result or appointment_active:
         add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
         return {
             "route": "crud",
@@ -434,53 +503,28 @@ async def decide_route(state: TurnState) -> dict:
 
     # Deterministic fast path for unambiguous social, CRUD, and FAQ turns.
     fast = _fast_route(transcript)
-    if fast is not None:
-        add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
-        return {
-            "route": fast,
-            "clarification_question": "",
-        }
-
-    current_date = datetime.now(INDIA_TZ).date().isoformat()
-
-    m = get_turn_metrics()
-    if m is not None:
-        m.intent_llm_used = True
-
-    intent_result = await analyze_user_intent(
-        transcript=transcript,
-        current_date=current_date,
-        history=history,
-        pending_action=pending_crud,
-        facts=state.get("facts") or [],
-    )
+    route = fast if fast is not None else "rag"
     add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
-
-    if (
-        intent_result.needs_clarification
-        and intent_result.clarification_question
-    ):
-        return {
-            "route": "conversational",
-            "clarification_question": (
-                intent_result.clarification_question
-            ),
-        }
-
     return {
-        "route": intent_result.route,
+        "route": route,
         "clarification_question": "",
     }
 
 
 
 async def conversational_node(state: TurnState) -> dict:
-    """Handle greetings, clarifying questions, and conversational responses."""
+    """Handle greetings/thanks/bye with pre-synthesized replies (0 LLM calls), or general chat."""
     transcript = state.get("transcript") or ""
     clarification = state.get("clarification_question")
+    lang = state.get("language") or DEFAULT_LANGUAGE
 
+    social_kind = _classify_social(transcript)
     if clarification:
         answer = clarification
+    elif social_kind in SOCIAL_REPLIES:
+        lang_key = lang if lang in ("en-IN", "hi-IN", "kn-IN") else "en-IN"
+        choices = SOCIAL_REPLIES[social_kind].get(lang_key) or SOCIAL_REPLIES[social_kind]["en-IN"]
+        answer = random.choice(choices)
     else:
         # build_context only runs on the rag path; assemble the memory
         # block here so long-term facts/summary reach this LLM too.

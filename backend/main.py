@@ -105,18 +105,22 @@ async def lifespan(app: FastAPI):
                 NOISY_CLARIFY_PROMPTS,
                 warm_pre_synth_prompts,
             )
+            from services.orchestrator import SOCIAL_REPLIES
             from services.text_to_speech import StreamingSpeech, warm_fixed_phrases
-            await warm_fixed_phrases({
+
+            phrases: dict[str, list[str]] = {
                 "en-IN": [
-                    "Hello! How can I assist you with our services or appointments today?",
-                    "You're welcome! Let me know if there is anything else I can help you with.",
                     ERROR_FALLBACK_PROMPTS["en-IN"],
                     EMPTY_STT_PROMPTS["en-IN"],
                     NOISY_CLARIFY_PROMPTS["en-IN"],
                 ],
                 "hi-IN": [ERROR_FALLBACK_PROMPTS["hi-IN"], EMPTY_STT_PROMPTS["hi-IN"], NOISY_CLARIFY_PROMPTS["hi-IN"]],
                 "kn-IN": [ERROR_FALLBACK_PROMPTS["kn-IN"], EMPTY_STT_PROMPTS["kn-IN"], NOISY_CLARIFY_PROMPTS["kn-IN"]],
-            })
+            }
+            for kind_map in SOCIAL_REPLIES.values():
+                for lang_code, lines in kind_map.items():
+                    phrases.setdefault(lang_code, []).extend(lines)
+            await warm_fixed_phrases(phrases)
             await warm_pre_synth_prompts(StreamingSpeech())
         except Exception as error:
             print("TTS phrase warmup skipped:", repr(error))

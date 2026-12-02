@@ -49,25 +49,25 @@ export default function SignupPage() {
 
   if (loading || user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">
-        Checking your session...
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted">
+        Checking session
       </div>
     );
   }
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Register as a patient to book appointments by voice."
+      title="Create account"
+      subtitle="Register as a patient to manage visits and use the voice receptionist"
     >
-      <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
+      <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
         <AuthField
           id="name"
           label="Full name"
           value={name}
           onChange={(event) => setName(event.target.value)}
           autoComplete="name"
-          placeholder="Jane Doe"
+          placeholder="Full name"
           minLength={2}
         />
         <AuthField
@@ -91,15 +91,17 @@ export default function SignupPage() {
         />
 
         {error && (
-          <p className="text-center text-sm text-red-400">{error}</p>
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </p>
         )}
 
         <AuthButton loading={submitting}>Sign up</AuthButton>
       </form>
 
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-muted">
         Already have an account?{" "}
-        <Link href="/login" className="font-medium text-blue-400 hover:text-blue-300">
+        <Link href="/login" className="font-medium text-accent hover:underline">
           Log in
         </Link>
       </p>

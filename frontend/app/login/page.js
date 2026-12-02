@@ -56,18 +56,18 @@ export default function LoginPage() {
 
   if (loading || user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">
-        Checking your session...
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted">
+        Checking session
       </div>
     );
   }
 
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Sign in to talk with the hospital receptionist."
+      title="Sign in"
+      subtitle="Access your City Care Hospital patient portal and voice receptionist"
     >
-      <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
+      <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
         <AuthField
           id="email"
           label="Email"
@@ -84,19 +84,21 @@ export default function LoginPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="current-password"
-          placeholder="Enter your password"
+          placeholder="Password"
         />
 
         {error && (
-          <p className="text-center text-sm text-red-400">{error}</p>
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </p>
         )}
 
         <AuthButton loading={submitting}>Log in</AuthButton>
       </form>
 
-      <p className="mt-6 text-center text-sm text-slate-400">
-        New here?{" "}
-        <Link href="/signup" className="font-medium text-blue-400 hover:text-blue-300">
+      <p className="mt-6 text-center text-sm text-muted">
+        New patient?{" "}
+        <Link href="/signup" className="font-medium text-accent hover:underline">
           Create an account
         </Link>
       </p>

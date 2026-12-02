@@ -1,13 +1,22 @@
+import { Stethoscope } from "lucide-react";
+
 export default function AuthShell({ title, subtitle, children }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
-        <div className="text-center">
-          <p className="text-xs font-medium uppercase tracking-[0.2em] text-blue-400">
-            AI Receptionist
-          </p>
-          <h1 className="mt-3 text-2xl font-semibold text-white">{title}</h1>
-          <p className="mt-2 text-sm text-slate-400">{subtitle}</p>
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white">
+            <Stethoscope className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold leading-none text-foreground">MediVoice</p>
+            <p className="mt-0.5 text-xs text-muted">City Care Hospital</p>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <h1 className="text-2xl font-medium tracking-tight text-foreground">{title}</h1>
+          <p className="mt-1.5 text-sm text-text">{subtitle}</p>
         </div>
         {children}
       </div>
@@ -27,7 +36,7 @@ export function AuthField({
 }) {
   return (
     <label className="block" htmlFor={id}>
-      <span className="text-sm font-medium text-slate-300">{label}</span>
+      <span className="text-sm font-medium text-foreground">{label}</span>
       <input
         id={id}
         type={type}
@@ -37,7 +46,7 @@ export function AuthField({
         placeholder={placeholder}
         minLength={minLength}
         required
-        className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-white outline-none placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+        className="mt-1.5 w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted focus:border-accent focus:bg-card focus:ring-2 focus:ring-accent/15"
       />
     </label>
   );
@@ -48,9 +57,9 @@ export function AuthButton({ children, loading }) {
     <button
       type="submit"
       disabled={loading}
-      className="mt-6 w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+      className="mt-6 h-10 w-full rounded-lg bg-accent px-4 text-sm font-medium text-white transition-colors hover:bg-[#09565e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      {loading ? "Please wait..." : children}
+      {loading ? "Signing in" : children}
     </button>
   );
 }

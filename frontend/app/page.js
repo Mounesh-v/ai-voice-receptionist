@@ -84,10 +84,10 @@ export default function Home() {
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-900 text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-9 w-9 animate-spin rounded-full border-3 border-blue-500 border-t-transparent" />
-          <p className="text-sm font-medium">Opening MediVoice Patient Portal...</p>
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+          <p className="text-sm font-medium">Opening patient portal</p>
         </div>
       </div>
     );
@@ -98,8 +98,17 @@ export default function Home() {
     router.replace("/login");
   };
 
+  const tabTitles = {
+    dashboard: "Patient Dashboard",
+    receptionist: "Voice Receptionist",
+    book: "Book Appointment",
+    appointments: "My Appointments",
+    profile: "My Profile",
+    hospital: "Hospital Info",
+  };
+
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 font-sans antialiased">
+    <div className="flex min-h-screen bg-background text-foreground font-sans antialiased">
       {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
@@ -111,61 +120,51 @@ export default function Home() {
       />
 
       {/* Main Content Viewport */}
-      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Navbar */}
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card px-5 sm:px-8">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-text transition-colors hover:bg-surface-raised lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-[18px] w-[18px]" strokeWidth={1.5} aria-hidden="true" />
             </button>
 
             <div>
-              <h2 className="text-base font-bold text-slate-900 capitalize">
-                {activeTab === "dashboard"
-                  ? "Patient Dashboard"
-                  : activeTab === "receptionist"
-                  ? "AI Voice Receptionist"
-                  : activeTab === "book"
-                  ? "Book Appointment"
-                  : activeTab === "appointments"
-                  ? "My Appointments"
-                  : activeTab === "profile"
-                  ? "My Profile"
-                  : "Hospital Information"}
-              </h2>
-              <p className="text-xs text-slate-500 hidden sm:block">
-                City Care Hospital • Patient Self-Service Portal
+              <h1 className="text-base font-medium text-foreground">
+                {tabTitles[activeTab] || "Patient Portal"}
+              </h1>
+              <p className="hidden text-xs text-muted sm:block">
+                City Care Hospital
               </p>
             </div>
           </div>
 
           {/* User Status Menu */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setActiveTab("profile")}
-              className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 transition hover:bg-slate-100"
+              className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-2.5 py-1.5 transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white shadow-xs">
-                {user?.name ? user.name[0].toUpperCase() : "U"}
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-medium text-white">
+                {user?.name ? user.name[0].toUpperCase() : "P"}
               </div>
-              <div className="text-left hidden md:block">
-                <p className="text-xs font-bold text-slate-900 truncate max-w-28">
+              <div className="hidden text-left md:block">
+                <p className="max-w-32 truncate text-xs font-medium text-foreground">
                   {user?.name || "Patient"}
                 </p>
-                <p className="text-[10px] font-semibold text-blue-600 uppercase tracking-wider">
-                  Patient
-                </p>
+                <p className="text-[11px] text-muted">Patient</p>
               </div>
             </button>
           </div>
         </header>
 
         {/* Dynamic Page Content */}
-        <main className="flex-1 overflow-y-auto p-6 sm:p-8">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-y-auto p-5 sm:p-8">
           {activeTab === "dashboard" && (
             <DashboardView
               user={user}

@@ -10,6 +10,14 @@ RAG_DEFAULT_BUSINESS_ID = os.getenv(
 
 # Deepgram (Voice Receptionist)
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
+DEEPGRAM_STT_MODEL = os.getenv("DEEPGRAM_STT_MODEL", "nova-2").strip()
+
+# STT Routing & Failsafe Thresholds
+# "auto" uses Deepgram Nova-2 when DEEPGRAM_API_KEY is valid & Sarvam is unset/placeholder,
+# or Sarvam for non-English Indic languages when SARVAM_API_KEY is configured.
+STT_PROVIDER = os.getenv("STT_PROVIDER", "auto").strip().lower()
+STT_CONFIDENCE_THRESHOLD = float(os.getenv("STT_CONFIDENCE_THRESHOLD", "0.72"))
+SARVAM_VAD_HIGH_SENSITIVITY = os.getenv("SARVAM_VAD_HIGH_SENSITIVITY", "false").strip().lower() in ("true", "1", "yes", "on")
 
 # Groq (LLM)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")

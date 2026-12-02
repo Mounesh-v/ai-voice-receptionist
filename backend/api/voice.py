@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from config import SESSION_COOKIE_NAME
+from config import SESSION_COOKIE_NAME, STT_CONFIDENCE_THRESHOLD
 from database.redis import get_session
 from services.memory.updater import schedule_memory_update
 from services.orchestrator import run_turn_stream
@@ -16,7 +16,7 @@ from services.perf_metrics import (
     start_turn_metrics,
 )
 from services.sentence_buffer import SentenceBuffer
-from services.speech_to_text import SarvamSTT
+from services.speech_to_text import create_stt
 from services.text_to_speech import (
     SAMPLE_RATE,
     StreamingSpeech,
@@ -123,14 +123,11 @@ async def voice(websocket: WebSocket):
             print("Conversation memory save failed:", repr(error))
 
     try:
-        stt_mode = "transcribe" if selected_language == "en-IN" else "codemix"
-
-        async with SarvamSTT(
+        async with create_stt(
             language_code=selected_language,
-            mode=stt_mode,
         ) as stt, StreamingSpeech(selected_language) as tts:
 
-            print("Connected to Sarvam STT + TTS")
+            print(f"Connected to {type(stt).__name__} + TTS")
 
             # Open the TTS socket now (background) so the first reply
             # does not pay connect + configure on the critical path.
@@ -250,6 +247,7 @@ async def voice(websocket: WebSocket):
                     if event_type == "transcript":
 
                         transcript = event["text"]
+                        confidence = event.get("confidence")
                         stt_ms = (
                             (time.perf_counter() - speech_started_at) * 1000.0
                             if speech_started_at is not None
@@ -257,14 +255,39 @@ async def voice(websocket: WebSocket):
                         )
                         speech_started_at = None
 
+                        # Confidence-score failsafe: don't let the LLM guess on noisy audio.
+                        if (
+                            confidence is not None
+                            and confidence < STT_CONFIDENCE_THRESHOLD
+                        ):
+                            print(
+                                f"STT low confidence ({confidence:.2f} < {STT_CONFIDENCE_THRESHOLD}): {transcript!r}"
+                            )
+                            await interrupt_ai()
+                            clarify_msg = (
+                                "Sorry, the line is a bit noisy and I didn't catch that clearly. "
+                                "Could you please repeat?"
+                            )
+                            await send_json({
+                                "type": "ai_response",
+                                "response": clarify_msg,
+                            })
+                            await tts.speak(
+                                clarify_msg,
+                                websocket.send_bytes,
+                                language_code=selected_language,
+                            )
+                            await send_json({"type": "ai_done"})
+                            continue
+
                         # The caller picked the language up front, so use
-                        # it rather than Sarvam's per-utterance guess.
+                        # it rather than per-utterance guess.
                         language = selected_language
 
                         print(
                             "STT:",
                             language,
-                            f"(detected {event.get('language')})",
+                            f"(detected {event.get('language')}, conf={confidence})",
                             "-",
                             transcript,
                         )

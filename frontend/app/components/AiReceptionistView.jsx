@@ -62,6 +62,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   const [connectionStatus, setConnectionStatus] = useState("Idle");
   const [error, setError] = useState("");
   const [assistantState, setAssistantState] = useState(null); // null = listening, "thinking", "speaking"
+  const [vadActive, setVadActive] = useState(false);
   const [duration, setDuration] = useState(0);
   const [textInput, setTextInput] = useState("");
   const [sendingText, setSendingText] = useState(false);
@@ -324,6 +325,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
     carryByteRef.current = null;
 
     setAssistantState(null);
+    stopMicRef.current?.setAiSpeaking?.(false);
   }
 
   // True while `socket` is still the live session socket.
@@ -368,12 +370,21 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
 
           streamRef.current = stream;
 
-          // Stream 16 kHz PCM16 frames (what Sarvam STT expects).
-          const stopMic = await startPcmStream(stream, (pcm) => {
-            if (socket.readyState === WebSocket.OPEN) {
-              socket.send(pcm);
-            }
-          });
+          // Stream 16 kHz PCM16 frames with client-side VAD noise gating.
+          const stopMic = await startPcmStream(
+            stream,
+            (pcm) => {
+              if (socket.readyState === WebSocket.OPEN) {
+                socket.send(pcm);
+              }
+            },
+            {
+              vadEnabled: true,
+              onVadChange: ({ active }) => {
+                setVadActive(Boolean(active));
+              },
+            },
+          );
 
           // Session ended while the audio worklet was loading.
           if (!isCurrentSocket(socket)) {
@@ -452,6 +463,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
             if (data.type === "ai_done") {
               setStreamingAiText("");
               setAssistantState(null);
+              stopMicRef.current?.setAiSpeaking?.(false);
             }
 
             if (data.type === "error") {
@@ -478,6 +490,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
         // Binary PCM chunk
         if (event.data instanceof ArrayBuffer) {
           setAssistantState("speaking");
+          stopMicRef.current?.setAiSpeaking?.(true);
           await playPCMChunk(event.data);
         } else if (event.data instanceof Blob) {
           const buffer = await event.data.arrayBuffer();
@@ -512,6 +525,7 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
   }
 
   function cleanup() {
+    setVadActive(false);
     // Stop the PCM capture (worklet + its AudioContext).
     if (stopMicRef.current) {
       stopMicRef.current();
@@ -743,7 +757,9 @@ export default function AiReceptionistView({ user, onBookViaUi }) {
                 ? "MediVoice is thinking..."
                 : assistantState === "speaking"
                 ? "MediVoice is speaking..."
-                : "Listening... speak now"
+                : vadActive
+                ? "Speech detected..."
+                : "Listening (noise-gated)... speak now"
               : "Click to Start Voice Conversation"}
           </p>
           <p className="mt-1 max-w-xs text-xs text-slate-500">

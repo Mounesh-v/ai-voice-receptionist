@@ -52,7 +52,8 @@ _CRUD_SYSTEM_PROMPT = (
     "them up first with the READ tools.\n"
     "- For sensitive write operations (booking, rescheduling, cancelling), ALWAYS "
     "ask the user for explicit confirmation with the details before calling the tool with confirmed=True.\n"
-    "- If the tool returns 'confirmation_required', politely ask the user to confirm the details.\n"
+    "- NEVER book, reschedule, or cancel an appointment silently. Always perform an explicit read-back confirmation (doctor name, date, and time) before calling the tool with confirmed=True.\n"
+    "- If the tool returns 'confirmation_required', read back the exact doctor, date, and time to the user and ask 'Is that correct?'.\n"
     "- If the user says 'yes', 'confirm', 'go ahead', call the tool with confirmed=True.\n"
     "- If the caller asks about their name, allergies, or preferences they told you earlier in conversation history, answer from the conversation history and known facts.\n"
     "- Reply in 1-3 short spoken sentences. No markdown, lists, emojis, or URLs; write times and dates speakably."
@@ -477,7 +478,11 @@ def build_hospital_crud_tools(
                 "status": "confirmation_required",
                 "action": "book_appointment",
                 "details": action_data,
-                "message": "Ask the user to confirm these booking details before proceeding.",
+                "message": (
+                    f"Read back the booking details to the user before proceeding: "
+                    f"doctor {doctor_id}, date {appointment_date}, time {appointment_time}. "
+                    f"Ask 'Is that correct?'"
+                ),
             })
 
         try:

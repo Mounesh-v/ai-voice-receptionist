@@ -81,7 +81,7 @@ export function DocumentUpload({
         <div>
           <h2 className="text-base font-semibold text-primary">Add documents</h2>
           <p className="mt-1 text-xs text-muted">
-            Select one or more PDF files. Files stay in this browser session.
+            Select one or more PDF files to extract, embed, and index into Qdrant.
           </p>
         </div>
         <button
@@ -208,12 +208,12 @@ export function DocumentUpload({
           <div className="flex items-center justify-between gap-2 text-xs text-muted">
             <span className="inline-flex items-center gap-1.5">
               <LoaderCircle aria-hidden="true" className="animate-spin" size={14} />
-              Simulating local upload
+              Indexing PDFs into Qdrant...
             </span>
             <span>{progress}%</span>
           </div>
           <div
-            aria-label={`Upload simulation progress: ${progress}%`}
+            aria-label={`Upload and indexing progress: ${progress}%`}
             aria-valuemax={100}
             aria-valuemin={0}
             aria-valuenow={progress}
@@ -230,10 +230,10 @@ export function DocumentUpload({
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-[11px] leading-5 text-muted">
-          Upload is simulated locally. No files are sent to a server, processed or indexed by AI.
+          PDFs are parsed on the server, embedded with Gemini, and stored in your Qdrant collection.
         </p>
         <button
-          className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-xs font-medium text-white transition-colors hover:bg-secondary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#2A7B67] px-4 text-xs font-medium text-white transition-colors hover:bg-[#216353] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!selectedFiles.length || uploading}
           onClick={onStartUpload}
           type="button"
@@ -243,7 +243,7 @@ export function DocumentUpload({
           ) : (
             <CheckCircle2 aria-hidden="true" size={15} />
           )}
-          {uploading ? "Adding files..." : "Add to library"}
+          {uploading ? "Indexing files..." : "Upload & index"}
         </button>
       </div>
     </section>

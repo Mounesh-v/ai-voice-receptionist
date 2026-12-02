@@ -23,6 +23,8 @@ COLLECTION_NAME = QDRANT_COLLECTION_NAME
 
 client = None
 async_client = None
+_write_client = None
+_collection_ready = False
 
 if QDRANT_ENABLED:
     _qdrant_kwargs = {
@@ -35,6 +37,12 @@ if QDRANT_ENABLED:
     client = QdrantClient(**_qdrant_kwargs)
     async_client = AsyncQdrantClient(**_qdrant_kwargs)
 
+    _write_kwargs = {
+        **_qdrant_kwargs,
+        "timeout": max(float(QDRANT_CLIENT_TIMEOUT_SECONDS), 30.0),
+    }
+    _write_client = QdrantClient(**_write_kwargs)
+
 
 def _require_qdrant() -> QdrantClient:
     if client is None:
@@ -44,17 +52,22 @@ def _require_qdrant() -> QdrantClient:
     return client
 
 
+def _get_write_client() -> QdrantClient | None:
+    return _write_client or client
+
+
 def initialize_payload_indexes() -> None:
-    if client is None:
+    wclient = _get_write_client()
+    if wclient is None:
         return
 
-    client.create_payload_index(
+    wclient.create_payload_index(
         collection_name=COLLECTION_NAME,
         field_name="business_id",
         field_schema=models.PayloadSchemaType.KEYWORD,
         wait=True,
     )
-    client.create_payload_index(
+    wclient.create_payload_index(
         collection_name=COLLECTION_NAME,
         field_name="doc_id",
         field_schema=models.PayloadSchemaType.KEYWORD,
@@ -63,14 +76,16 @@ def initialize_payload_indexes() -> None:
 
 
 def initialize_collection() -> None:
-    if client is None:
+    global _collection_ready
+    wclient = _get_write_client()
+    if wclient is None:
         return
 
     try:
-        collections = client.get_collections().collections
+        collections = wclient.get_collections().collections
 
         if any(c.name == COLLECTION_NAME for c in collections):
-            info = client.get_collection(COLLECTION_NAME)
+            info = wclient.get_collection(COLLECTION_NAME)
             vectors = info.config.params.vectors
 
             if isinstance(vectors, dict):
@@ -93,17 +108,18 @@ def initialize_collection() -> None:
                     f"Collection '{COLLECTION_NAME}' must use Cosine distance."
                 )
 
+            _collection_ready = True
             print(f"Qdrant collection '{COLLECTION_NAME}' is ready.")
             return
 
-        client.create_collection(
+        wclient.create_collection(
             collection_name=COLLECTION_NAME,
             vectors_config=models.VectorParams(
                 size=EMBEDDING_DIMENSIONS,
                 distance=models.Distance.COSINE,
             ),
         )
-
+        _collection_ready = True
         print(f"Created Qdrant collection '{COLLECTION_NAME}'.")
     except Exception as exc:
         print(f"Qdrant is unavailable; continuing without vector storage: {exc}")
@@ -113,7 +129,8 @@ def init_vector_store() -> None:
     """Initialize Qdrant collection and payload indexes (called at app startup)."""
     try:
         initialize_collection()
-        initialize_payload_indexes()
+        if _collection_ready:
+            initialize_payload_indexes()
     except Exception as exc:
         print(f"Qdrant initialization failed; continuing without vector store: {exc}")
 
@@ -123,7 +140,8 @@ def store_chunks(
     embeddings: list[list[float]],
     business_id: str,
 ) -> int:
-    if client is None:
+    wclient = _get_write_client()
+    if wclient is None:
         return 0
 
     if len(chunks) != len(embeddings):
@@ -133,6 +151,9 @@ def store_chunks(
 
     if not chunks:
         return 0
+
+    if not _collection_ready:
+        init_vector_store()
 
     points = []
 
@@ -156,11 +177,13 @@ def store_chunks(
             )
         )
 
-    client.upsert(
-        collection_name=COLLECTION_NAME,
-        points=points,
-        wait=True,
-    )
+    batch_size = 64
+    for start in range(0, len(points), batch_size):
+        wclient.upsert(
+            collection_name=COLLECTION_NAME,
+            points=points[start : start + batch_size],
+            wait=True,
+        )
 
     return len(points)
 
@@ -257,11 +280,12 @@ async def async_search_chunks(
 
 def delete_document_chunks(doc_id: str) -> bool:
     """Delete all Qdrant points associated with a knowledge document ID."""
-    if client is None or not doc_id:
+    wclient = _get_write_client()
+    if wclient is None or not doc_id:
         return False
 
     try:
-        client.delete(
+        wclient.delete(
             collection_name=COLLECTION_NAME,
             points_selector=models.FilterSelector(
                 filter=models.Filter(
@@ -278,3 +302,40 @@ def delete_document_chunks(doc_id: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def get_collection_chunks(business_id: str, limit: int = 30) -> list[dict]:
+    """Fetch stored document chunks for a business_id from Qdrant."""
+    wclient = _get_write_client()
+    if wclient is None or not business_id:
+        return []
+
+    try:
+        points, _ = wclient.scroll(
+            collection_name=COLLECTION_NAME,
+            scroll_filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="business_id",
+                        match=models.MatchValue(value=business_id),
+                    )
+                ]
+            ),
+            limit=limit,
+            with_payload=["text", "doc_id", "filename", "category", "page", "chunk_index"],
+            with_vectors=False,
+        )
+        return [
+            {
+                "text": (point.payload or {}).get("text", ""),
+                "metadata": {
+                    key: value
+                    for key, value in (point.payload or {}).items()
+                    if key not in {"text", "business_id"}
+                },
+            }
+            for point in points
+            if (point.payload or {}).get("text")
+        ]
+    except Exception:
+        return []

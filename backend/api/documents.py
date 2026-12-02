@@ -11,11 +11,13 @@ from config import QDRANT_ENABLED, RAG_DEFAULT_BUSINESS_ID
 from database.mongodb import get_db
 from middleware.auth import AuthenticatedUser, require_admin
 from services.embeddings import generate_embeddings
+from services.hospital_info import get_hospital_info, refresh_hospital_info_from_db
+from services.rag import invalidate_rag_cache
 from services.vector_store import delete_document_chunks, store_chunks
 
 router = APIRouter()
 
-MAX_PDF_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_PDF_SIZE = 20 * 1024 * 1024  # 20 MB
 
 
 class DocumentUpdateRequest(BaseModel):
@@ -227,7 +229,11 @@ async def index_pdf(
         or "demo-business-001"
     )
 
-    if file.content_type != "application/pdf":
+    is_pdf = (
+        file.content_type == "application/pdf"
+        or (file.filename or "").lower().endswith(".pdf")
+    )
+    if not is_pdf:
         raise HTTPException(
             status_code=400,
             detail="Please upload a PDF file.",
@@ -244,7 +250,7 @@ async def index_pdf(
     if len(pdf_bytes) > MAX_PDF_SIZE:
         raise HTTPException(
             status_code=413,
-            detail="The PDF must be 10 MB or smaller.",
+            detail="The PDF must be 20 MB or smaller.",
         )
 
     doc_id = f"DOC-{uuid4().hex[:8].upper()}"
@@ -262,12 +268,15 @@ async def index_pdf(
 
             page_count = len(document)
             chunks = []
+            full_text_parts = []
 
             for page_number, page in enumerate(document, start=1):
                 page_text = page.get_text().strip()
 
                 if not page_text:
                     continue
+
+                full_text_parts.append(page_text)
 
                 for chunk_index, text in enumerate(
                     splitter.split_text(page_text)
@@ -290,7 +299,8 @@ async def index_pdf(
             )
 
         embeddings = generate_embeddings(
-            [chunk["text"] for chunk in chunks]
+            [chunk["text"] for chunk in chunks],
+            timeout_ms=15000,
         )
 
         stored_count = store_chunks(
@@ -298,10 +308,17 @@ async def index_pdf(
             embeddings=embeddings,
             business_id=resolved_business_id,
         )
-        invalidate_rag_cache(business_id.strip())
+        if QDRANT_ENABLED and stored_count == 0:
+            raise HTTPException(
+                status_code=502,
+                detail="Qdrant vector store is configured but did not store any chunks. Check QDRANT_URL and QDRANT_API_KEY.",
+            )
+
+        invalidate_rag_cache(resolved_business_id)
 
         today = datetime.now(timezone.utc).date().isoformat()
         now_iso = datetime.now(timezone.utc).isoformat()
+        raw_text = "\n\n".join(full_text_parts)[:25000]
         doc_record = {
             "doc_id": doc_id,
             "filename": file.filename or "unknown.pdf",
@@ -310,6 +327,7 @@ async def index_pdf(
             "description": description.strip() or (
                 f"Indexed {len(chunks)} chunks ({stored_count} stored in vector index)."
             ),
+            "raw_text": raw_text,
             "size_bytes": len(pdf_bytes),
             "page_count": page_count,
             "chunk_count": len(chunks),
@@ -324,6 +342,11 @@ async def index_pdf(
         col = _documents_collection()
         if col is not None:
             col.insert_one(dict(doc_record))
+
+        try:
+            refresh_hospital_info_from_db(resolved_business_id)
+        except Exception as info_err:
+            print("Hospital info refresh skipped:", repr(info_err))
 
         return {
             "message": "PDF indexed successfully.",
@@ -399,6 +422,10 @@ def update_document(
         updates["last_updated"] = datetime.now(timezone.utc).date().isoformat()
         col.update_one({"doc_id": doc_id}, {"$set": updates})
         existing.update(updates)
+        try:
+            refresh_hospital_info_from_db(existing.get("business_id"))
+        except Exception as info_err:
+            print("Hospital info refresh skipped:", repr(info_err))
 
     return {
         "message": "Document updated successfully",
@@ -417,13 +444,26 @@ def delete_document(
             status_code=503,
             detail="MongoDB connection unavailable",
         )
+    existing = col.find_one({"doc_id": doc_id}, {"business_id": 1})
     result = col.delete_one({"doc_id": doc_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Document not found")
 
     qdrant_deleted = delete_document_chunks(doc_id)
+    bid = (existing or {}).get("business_id")
+    invalidate_rag_cache(bid)
+    try:
+        refresh_hospital_info_from_db(bid)
+    except Exception as info_err:
+        print("Hospital info refresh skipped:", repr(info_err))
     return {
         "message": "Document deleted successfully",
         "doc_id": doc_id,
         "vectors_deleted": qdrant_deleted,
     }
+
+
+@router.get("/hospital-info")
+def fetch_hospital_info(business_id: Optional[str] = None):
+    """Public endpoint returning hospital information derived from active Knowledge Base PDFs."""
+    return get_hospital_info(business_id)

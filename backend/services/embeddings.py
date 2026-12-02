@@ -99,11 +99,20 @@ def pre_warm_faq_embeddings() -> int:
 
 def generate_embeddings(
     texts: list[str],
+    timeout_ms: int | None = None,
 ) -> list[list[float]]:
     if not texts:
         return []
 
-    genai_client = get_genai_client()
+    if timeout_ms is not None:
+        if not GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not configured in .env")
+        genai_client = genai.Client(
+            api_key=GEMINI_API_KEY,
+            http_options=types.HttpOptions(timeout=timeout_ms),
+        )
+    else:
+        genai_client = get_genai_client()
     vectors = []
 
     for text in texts:

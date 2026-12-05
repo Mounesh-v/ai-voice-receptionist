@@ -9,6 +9,7 @@ import {
 import { AppointmentAnalyticsChart } from "@/components/admin/reports/AppointmentAnalyticsChart";
 import { DepartmentAnalyticsChart } from "@/components/admin/reports/DepartmentAnalyticsChart";
 import { DoctorPerformanceTable } from "@/components/admin/reports/DoctorPerformanceTable";
+import { KnowledgeGapAnalytics } from "@/components/admin/reports/KnowledgeGapAnalytics";
 import { PatientAnalytics } from "@/components/admin/reports/PatientAnalytics";
 import { ReportExportDialog } from "@/components/admin/reports/ReportExportDialog";
 import { ReportHeader } from "@/components/admin/reports/ReportHeader";
@@ -149,6 +150,7 @@ export function ReportsManagement() {
         dateRange={dateRange}
         summary={data.aiAnalytics.summary}
       />
+      <KnowledgeGapAnalytics />
       {exportOpen && (
         <ReportExportDialog
           initialData={{

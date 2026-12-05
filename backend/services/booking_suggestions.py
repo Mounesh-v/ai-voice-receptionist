@@ -38,6 +38,7 @@ from services.crud_tools import (
     save_pending_action,
 )
 from services.failsafe import classify_confirmation
+from services.intake_summary import schedule_intake_summary
 from services.perf_metrics import add_metric
 from services.stt_normalization import parse_spoken_datetime
 
@@ -701,7 +702,7 @@ async def handle_booking_suggestion_turn(
             except ValueError:
                 parsed_dt["date"] = None
 
-        state = {"mode": "reschedule" if is_resched else "book"}
+        state = {"mode": "reschedule" if is_resched else "book", "initial_utterance": cleaned[:300]}
         if parsed_dt.get("date"):
             state["date"] = parsed_dt["date"]
         if parsed_dt.get("time"):
@@ -1020,13 +1021,24 @@ async def handle_booking_suggestion_turn(
                         appointment_start=parsed_start,
                         reason=state.get("department") or "General consultation",
                     )
-                    await asyncio.to_thread(
+                    created = await asyncio.to_thread(
                         create_appointment_record,
                         payload=payload,
                         user_id=str(user_id),
                         customer_name=user_name or "Patient",
                         customer_email=user_email or "",
                     )
+                    created_id = str((created or {}).get("appointment_id") or "")
+                    if created_id:
+                        schedule_intake_summary(
+                            appointment_id=created_id,
+                            user_id=str(user_id) if user_id else None,
+                            conversation_id=conversation_id,
+                            department=state.get("department") or "General consultation",
+                            reason=state.get("initial_utterance") or state.get("department") or "",
+                            initial_utterance=state.get("initial_utterance") or "",
+                            doctor_name=state.get("doctor_name") or "",
+                        )
                     resp = _tpl(
                         "booked_ok",
                         language,

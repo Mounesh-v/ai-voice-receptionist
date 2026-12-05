@@ -925,6 +925,21 @@ async def generate_node(state: TurnState) -> dict:
     if is_faq_eligible and answer:
         set_cached_faq_answer(transcript, RAG_DEFAULT_BUSINESS_ID, answer, language)
 
+    # Fire-and-forget Knowledge Gap tracking when the AI couldn't answer a hospital question
+    if answer and transcript:
+        try:
+            from services.knowledge_gaps import schedule_knowledge_gap_check
+
+            schedule_knowledge_gap_check(
+                question=transcript,
+                answer=answer,
+                language=language,
+                user_id=state.get("user_id"),
+                conversation_id=state.get("conversation_id"),
+            )
+        except Exception:
+            pass
+
     resume_line = state.get("resume_booking_line") or ""
     if resume_line and answer:
         answer = f"{answer.rstrip()} {resume_line}"

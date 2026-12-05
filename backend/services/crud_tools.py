@@ -43,6 +43,7 @@ from database.mongodb import get_db
 from database.redis import get_redis_client
 from services.appointment_tools import get_doctor_availability
 from services.failsafe import classify_confirmation
+from services.intake_summary import schedule_intake_summary
 from services.perf_metrics import add_metric, get_groq_http_client, invoke_groq_with_429_guard
 from services.stt_normalization import normalize_transcript, parse_spoken_datetime
 
@@ -586,6 +587,17 @@ def build_hospital_crud_tools(
                 customer_name=user_name or "Patient",
                 customer_email=user_email or "",
             )
+            created_id = str((created or {}).get("appointment_id") or "")
+            if created_id:
+                schedule_intake_summary(
+                    appointment_id=created_id,
+                    user_id=str(user_id) if user_id else None,
+                    conversation_id=conversation_id,
+                    department=department or "General consultation",
+                    reason=reason or department or "",
+                    initial_utterance=reason or "",
+                    doctor_name="",
+                )
             if conversation_id:
                 await clear_pending_action(conversation_id)
             return json.dumps({"status": "created", "appointment": created})

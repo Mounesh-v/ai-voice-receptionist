@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ClipboardList, X } from "lucide-react";
 import type { Appointment } from "@/types/appointment";
 
 type AppointmentDetailsDialogProps = {
@@ -60,6 +60,39 @@ export function AppointmentDetailsDialog({
             <dd className="mt-1 text-sm text-text">{appointment.reason}</dd>
           </div>
         </dl>
+
+        {appointment.intakeSummary && (
+          <div className="mt-5 rounded-lg border border-teal-200 bg-teal-50/60 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-teal-800">
+              <ClipboardList aria-hidden="true" size={15} />
+              <span>AI Pre-Visit Intake Summary</span>
+            </div>
+            {appointment.intakeSummary.summaryLine && (
+              <p className="mt-2 text-sm text-text">
+                {appointment.intakeSummary.summaryLine}
+              </p>
+            )}
+            {appointment.intakeSummary.symptoms.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {appointment.intakeSummary.symptoms.map((sym) => (
+                  <span
+                    className="rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-medium text-teal-900"
+                    key={sym}
+                  >
+                    {sym}
+                  </span>
+                ))}
+              </div>
+            )}
+            {appointment.intakeSummary.patientNotes.length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
+                {appointment.intakeSummary.patientNotes.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="mt-6 flex justify-end border-t border-border pt-4">
           <button

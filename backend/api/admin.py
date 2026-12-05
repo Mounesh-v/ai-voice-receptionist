@@ -789,3 +789,39 @@ def update_admin_hospital_info(
         "message": "Hospital information updated — AI Receptionist synced",
         "hospital_info": saved,
     }
+
+
+class KnowledgeGapStatusUpdate(BaseModel):
+    status: Literal["open", "resolved"]
+
+
+@router.get("/knowledge-gaps")
+def get_admin_knowledge_gaps(
+    status_filter: Optional[Literal["open", "resolved"]] = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Return unanswered caller questions aggregated from live AI turns."""
+    from services.knowledge_gaps import list_knowledge_gaps
+
+    return list_knowledge_gaps(status_filter=status_filter, limit=limit)
+
+
+@router.patch("/knowledge-gaps/{gap_id}")
+def patch_admin_knowledge_gap(
+    gap_id: str,
+    payload: KnowledgeGapStatusUpdate,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Mark a knowledge gap as resolved or re-open it."""
+    from services.knowledge_gaps import update_knowledge_gap_status
+
+    try:
+        updated = update_knowledge_gap_status(gap_id, payload.status)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    except RuntimeError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Knowledge gap not found")
+    return {"message": "Knowledge gap updated", "gap": updated}

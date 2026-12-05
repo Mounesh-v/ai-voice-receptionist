@@ -26,6 +26,15 @@ export type BackendAppointment = {
   appointment_start: string;
   appointment_end?: string;
   status: string;
+  intake_summary?: {
+    chief_complaint?: string;
+    symptoms?: string[];
+    department?: string;
+    patient_notes?: string[];
+    summary_line?: string;
+    conversation_id?: string;
+    generated_at?: string;
+  } | null;
 };
 
 export type BackendDoctor = {
@@ -144,6 +153,17 @@ export function mapAppointment(
     status: mapStatus(doc.status),
     reason: doc.reason || "",
     doctorId: doc.doctor_id,
+    intakeSummary: doc.intake_summary
+      ? {
+          chiefComplaint: doc.intake_summary.chief_complaint || "",
+          symptoms: doc.intake_summary.symptoms || [],
+          department: doc.intake_summary.department || "",
+          patientNotes: doc.intake_summary.patient_notes || [],
+          summaryLine: doc.intake_summary.summary_line || "",
+          conversationId: doc.intake_summary.conversation_id,
+          generatedAt: doc.intake_summary.generated_at,
+        }
+      : null,
   };
 }
 

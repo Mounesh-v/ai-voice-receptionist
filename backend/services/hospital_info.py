@@ -15,53 +15,112 @@ from services.vector_store import get_collection_chunks
 logger = logging.getLogger(__name__)
 
 DEFAULT_HOSPITAL_INFO: dict[str, Any] = {
-    "hospital_name": "City Care Hospital",
+    "hospital_name": "City Care Multi-Speciality Hospital",
     "tagline": "NABH Accredited Multi-Speciality Medical Center",
     "description": (
-        "City Care Hospital provides patient-centered care supported by diagnostic "
-        "facilities and round-the-clock emergency medical teams."
+        "City Care Multi-Speciality Hospital is a 250-bed NABH-accredited medical center "
+        "providing outpatient consultations, advanced diagnostics, surgical care, and "
+        "round-the-clock emergency and trauma services."
     ),
-    "address": "123, Health Street, New York, USA - 10001",
-    "phone": "+1 234 567 8900",
+    "address": "123 Health Street, Indiranagar, Bengaluru, Karnataka - 560038",
+    "landmark": "Opposite Indiranagar Metro Station (Gate 2), 100 Feet Road",
+    "directions": (
+        "2-minute walk from Indiranagar Metro Station (Purple Line). Accessible by BMTC "
+        "buses along 100 Feet Road and Old Madras Road."
+    ),
+    "parking": (
+        "Multi-level basement parking for cars and two-wheelers (free for the first 2 hours "
+        "for patients; complimentary valet parking at the main entrance)."
+    ),
+    "wheelchair_accessible": True,
+    "phone": "+91-80-4000-1000",
     "email": "info@citycarehospital.com",
+    "website": "https://citycarehospital.com",
     "outpatient_hours": [
-        "Mon – Sat: 9:00 AM – 8:00 PM",
-        "Sun: 10:00 AM – 2:00 PM",
+        "Mon – Fri: 9:00 AM – 8:00 PM (OPD Consultations)",
+        "Sat: 9:00 AM – 6:00 PM (OPD Consultations)",
+        "Sun: 10:00 AM – 2:00 PM (General Medicine & Urgent OPD)",
     ],
+    "visiting_hours": {
+        "general_ward": "11:00 AM – 1:00 PM and 5:00 PM – 7:00 PM daily (max 2 visitors per patient)",
+        "icu_ccu": "11:30 AM – 12:00 PM and 5:30 PM – 6:00 PM daily (immediate family only, 1 visitor at a time)",
+        "pediatrics_nicu": "Parents allowed 24/7; other visitors 5:00 PM – 6:30 PM",
+    },
+    "pharmacy_hours": "Open 24/7 (Ground Floor, Main Lobby — prescription & OTC medicines)",
+    "lab_diagnostic_hours": (
+        "Blood collection & Pathology: 7:00 AM – 8:00 PM daily (fasting samples from 7:00 AM); "
+        "Emergency Lab, X-Ray, CT & MRI: 24/7"
+    ),
+    "holiday_policy": (
+        "Emergency, ICU, Pharmacy, and Ambulance services remain open 24/7 on all public holidays. "
+        "Scheduled OPD clinics run on Sunday hours (10:00 AM – 2:00 PM) on public holidays."
+    ),
     "emergency_badge": "24/7 Emergency Care",
     "emergency_title": "Immediate medical assistance",
     "emergency_description": (
         "Our emergency and trauma unit operates 24 hours a day with cardiologists, "
-        "trauma surgeons, and ambulances on standby."
+        "trauma surgeons, ICU beds, and ALS ambulances on standby."
     ),
-    "emergency_helpline": "1-800-CARE-911",
+    "emergency_helpline": "+91-80-4000-1111",
+    "ambulance_number": "+91-80-4000-1080",
+    "national_emergency": "112",
+    "consultation_fees": {
+        "general_physician": "INR 500",
+        "specialist_opd": "INR 800 – INR 1,000",
+        "emergency_triage": "INR 1,200",
+        "follow_up_policy": "One free follow-up visit within 7 days of initial consultation",
+    },
+    "insurance_and_billing": (
+        "Cashless hospitalization accepted with major insurers and TPAs including Star Health, "
+        "HDFC ERGO, ICICI Lombard, Niva Bupa, Medi Assist, and Ayushman Bharat. "
+        "OPD payments accepted via UPI, Credit/Debit Cards, Net Banking, and Cash."
+    ),
+    "facilities": [
+        "24/7 Emergency & Trauma Center (Ground Floor)",
+        "24/7 In-House Pharmacy (Ground Floor)",
+        "NABL-Accredited Pathology Lab & Radiology (MRI, CT, Ultrasound, Digital X-Ray — 1st Floor)",
+        "ICU, CCU, and NICU Critical Care Units (2nd Floor)",
+        "Patient Cafeteria & Canteen (Ground Floor, 7:00 AM – 10:00 PM)",
+        "Wheelchair Assistance, Elevators, and Basement Valet Parking",
+    ],
     "departments": [
         {
             "title": "General Medicine",
-            "desc": "Routine physicals, preventive healthcare, and primary diagnosis.",
+            "floor": "1st Floor, Wing A",
+            "desc": "Routine physicals, fever/infection care, preventive healthcare, and primary diagnosis.",
         },
         {
             "title": "Cardiology",
-            "desc": "Heart care, ECG diagnostics, and hypertension management.",
+            "floor": "2nd Floor, Heart Center",
+            "desc": "Heart care, ECG, Echo, TMT diagnostics, and hypertension management.",
         },
         {
             "title": "Dermatology",
-            "desc": "Specialized skin, hair, and clinical dermatology consultations.",
+            "floor": "1st Floor, Wing B",
+            "desc": "Specialized skin, rash, allergy, hair, and clinical dermatology consultations.",
         },
         {
             "title": "Pediatrics",
-            "desc": "Child healthcare, vaccinations, and developmental monitoring.",
+            "floor": "1st Floor, Child Care Wing",
+            "desc": "Child healthcare, vaccinations, newborn care, and developmental monitoring.",
         },
         {
             "title": "Orthopedics",
-            "desc": "Joint, bone, fracture care, and rehabilitation therapy.",
+            "floor": "2nd Floor, Wing B",
+            "desc": "Joint, bone, fracture care, sports injuries, and physiotherapy rehabilitation.",
         },
         {
             "title": "Neurology",
-            "desc": "Neurological diagnosis, headache clinics, and recovery care.",
+            "floor": "3rd Floor, Neuro Center",
+            "desc": "Neurological diagnosis, migraine/headache clinics, stroke recovery, and nerve care.",
         },
     ],
-    "highlights": [],
+    "highlights": [
+        {"label": "Location", "value": "123 Health Street, Indiranagar, Bengaluru (Opposite Indiranagar Metro Gate 2)"},
+        {"label": "OPD & Visiting Hours", "value": "OPD: Mon–Fri 9 AM–8 PM, Sat 9 AM–6 PM, Sun 10 AM–2 PM | Visiting: 11 AM–1 PM & 5 PM–7 PM"},
+        {"label": "Pharmacy & Diagnostics", "value": "24/7 Pharmacy & Emergency Imaging | Lab Collection: 7 AM–8 PM daily"},
+        {"label": "Fees & Insurance", "value": "OPD: INR 500 (General), INR 800–1,000 (Specialist) | Cashless TPAs & UPI accepted"},
+    ],
 }
 
 _KNOWN_DEPARTMENTS = [
@@ -450,3 +509,168 @@ def get_hospital_info(business_id: str | None = None) -> dict[str, Any]:
         return cached
 
     return refresh_hospital_info_from_db(bid)
+
+
+# ---------------------------------------------------------------------------
+# Cached LLM Context Builder (60s TTL) & Direct MongoDB Upsert
+# ---------------------------------------------------------------------------
+_HOSPITAL_LLM_CACHE: dict[str, tuple[float, str]] = {}
+_HOSPITAL_LLM_CACHE_TTL_S = 60.0
+
+
+def invalidate_hospital_info_cache(business_id: str | None = None) -> None:
+    if business_id:
+        _HOSPITAL_LLM_CACHE.pop(_resolve_business_id(business_id), None)
+    else:
+        _HOSPITAL_LLM_CACHE.clear()
+
+
+def upsert_hospital_info(
+    updates: dict[str, Any],
+    business_id: str | None = None,
+) -> dict[str, Any]:
+    """Update hospital_info directly in MongoDB and clear the LLM context cache."""
+    bid = _resolve_business_id(business_id)
+    db = get_db()
+    if db is None:
+        raise RuntimeError("MongoDB connection unavailable")
+
+    existing = db["hospital_info"].find_one({"business_id": bid}, {"_id": 0}) or {
+        **DEFAULT_HOSPITAL_INFO,
+        "business_id": bid,
+        "has_documents": False,
+        "source_documents": [],
+    }
+    clean_updates = {k: v for k, v in updates.items() if k not in ("_id", "business_id")}
+    merged = {
+        **existing,
+        **clean_updates,
+        "business_id": bid,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    db["hospital_info"].update_one(
+        {"business_id": bid},
+        {"$set": merged},
+        upsert=True,
+    )
+    invalidate_hospital_info_cache(bid)
+    return merged
+
+
+def format_hospital_info_for_llm(business_id: str | None = None) -> str:
+    """Return an in-depth, database-backed Hospital Information block for the LLM."""
+    import time as _time
+
+    bid = _resolve_business_id(business_id)
+    now_mono = _time.monotonic()
+    cached_entry = _HOSPITAL_LLM_CACHE.get(bid)
+    if cached_entry and now_mono < cached_entry[0]:
+        return cached_entry[1]
+
+    info: dict[str, Any] = dict(DEFAULT_HOSPITAL_INFO)
+    db = get_db()
+    if db is not None:
+        stored = db["hospital_info"].find_one({"business_id": bid}, {"_id": 0})
+        if stored:
+            # Merge stored MongoDB fields over defaults so any newly added fields are included
+            info.update({k: v for k, v in stored.items() if v is not None})
+
+    lines: list[str] = [
+        f"Hospital Name: {info.get('hospital_name', 'City Care Multi-Speciality Hospital')}",
+    ]
+    if info.get("tagline"):
+        lines.append(f"Tagline: {info['tagline']}")
+    if info.get("description"):
+        lines.append(f"Overview: {info['description']}")
+
+    # Location & Access
+    if info.get("address"):
+        lines.append(f"Address / Location: {info['address']}")
+    if info.get("landmark"):
+        lines.append(f"Landmark: {info['landmark']}")
+    if info.get("directions"):
+        lines.append(f"Directions: {info['directions']}")
+    if info.get("parking"):
+        lines.append(f"Parking: {info['parking']}")
+
+    # Contacts
+    contact_parts = []
+    if info.get("phone"):
+        contact_parts.append(f"Front Desk: {info['phone']}")
+    if info.get("email"):
+        contact_parts.append(f"Email: {info['email']}")
+    if info.get("website"):
+        contact_parts.append(f"Website: {info['website']}")
+    if contact_parts:
+        lines.append("Contact: " + " | ".join(contact_parts))
+
+    # Timings & Dates
+    opd = info.get("outpatient_hours") or []
+    if opd:
+        lines.append("OPD / Outpatient Timings: " + "; ".join(str(x) for x in opd))
+
+    visiting = info.get("visiting_hours")
+    if isinstance(visiting, dict) and visiting:
+        v_parts = [f"{k.replace('_', ' ').title()}: {v}" for k, v in visiting.items() if v]
+        if v_parts:
+            lines.append("Visiting Hours: " + " | ".join(v_parts))
+    elif isinstance(visiting, str) and visiting.strip():
+        lines.append(f"Visiting Hours: {visiting.strip()}")
+
+    if info.get("pharmacy_hours"):
+        lines.append(f"Pharmacy Timings: {info['pharmacy_hours']}")
+    if info.get("lab_diagnostic_hours"):
+        lines.append(f"Lab & Diagnostics Timings: {info['lab_diagnostic_hours']}")
+    if info.get("holiday_policy"):
+        lines.append(f"Public Holidays & Sunday Policy: {info['holiday_policy']}")
+
+    # Emergency
+    em_parts = [
+        f"{info.get('emergency_badge', '24/7 Emergency Care')}: {info.get('emergency_description', '')}".strip()
+    ]
+    if info.get("emergency_helpline"):
+        em_parts.append(f"Emergency Desk: {info['emergency_helpline']}")
+    if info.get("ambulance_number"):
+        em_parts.append(f"Ambulance: {info['ambulance_number']}")
+    if info.get("national_emergency"):
+        em_parts.append(f"National Helpline: {info['national_emergency']}")
+    lines.append("Emergency Services: " + " | ".join(em_parts))
+
+    # Fees & Insurance
+    fees = info.get("consultation_fees")
+    if isinstance(fees, dict) and fees:
+        f_parts = [f"{k.replace('_', ' ').title()}: {v}" for k, v in fees.items() if v]
+        if f_parts:
+            lines.append("Consultation Fees: " + " | ".join(f_parts))
+    elif isinstance(fees, str) and fees.strip():
+        lines.append(f"Consultation Fees: {fees.strip()}")
+
+    if info.get("insurance_and_billing"):
+        lines.append(f"Insurance & Billing: {info['insurance_and_billing']}")
+
+    # Facilities
+    facilities = info.get("facilities") or []
+    if facilities:
+        lines.append("Facilities: " + "; ".join(str(f) for f in facilities))
+
+    # Departments
+    depts = info.get("departments") or []
+    if depts:
+        dept_strs = []
+        for d in depts:
+            if isinstance(d, dict) and d.get("title"):
+                fl = f" [{d['floor']}]" if d.get("floor") else ""
+                desc = f" — {d['desc']}" if d.get("desc") else ""
+                dept_strs.append(f"{d['title']}{fl}{desc}")
+        if dept_strs:
+            lines.append("Departments: " + "; ".join(dept_strs))
+
+    # Any extra custom highlights
+    highlights = info.get("highlights") or []
+    for h in highlights:
+        if isinstance(h, dict) and h.get("label") and h.get("value"):
+            lines.append(f"{h['label']}: {h['value']}")
+
+    result = "\n".join(lines)
+    _HOSPITAL_LLM_CACHE[bid] = (now_mono + _HOSPITAL_LLM_CACHE_TTL_S, result)
+    return result

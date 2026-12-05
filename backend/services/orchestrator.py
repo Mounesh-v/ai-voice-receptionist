@@ -881,33 +881,19 @@ async def generate_node(state: TurnState) -> dict:
     history = state.get("history") or []
     rag_ctx = state.get("rag_context") or ""
 
-    # Fallback to structured Hospital Info when vector RAG has no chunks (e.g., Gemini/Qdrant offline)
-    if not rag_ctx:
-        try:
-            from services.hospital_info import DEFAULT_HOSPITAL_INFO
-            from database.mongodb import get_db
+    # Always include authoritative MongoDB Hospital Info so location, timings,
+    # visiting hours, fees, insurance, and emergency contacts never hallucinate.
+    try:
+        from services.hospital_info import format_hospital_info_for_llm
 
-            info = DEFAULT_HOSPITAL_INFO
-            db = get_db()
-            if db is not None:
-                stored = db["hospital_info"].find_one({"business_id": RAG_DEFAULT_BUSINESS_ID})
-                if stored:
-                    info = stored
-            hours = ", ".join(info.get("outpatient_hours") or [])
-            depts = ", ".join(
-                d.get("title", "") for d in (info.get("departments") or []) if isinstance(d, dict) and d.get("title")
-            )
-            rag_ctx = (
-                f"Hospital Name: {info.get('hospital_name', 'City Care Hospital')}\n"
-                f"Address / Location: {info.get('address', '')}\n"
-                f"Phone: {info.get('phone', '')} | Email: {info.get('email', '')}\n"
-                f"Outpatient / Visiting Hours: {hours}\n"
-                f"Emergency: {info.get('emergency_badge', '24/7 Emergency Care')} — "
-                f"{info.get('emergency_description', '')} Helpline: {info.get('emergency_helpline', '')}\n"
-                f"Departments: {depts}"
-            )
-        except Exception:
-            pass
+        db_hospital_ctx = await asyncio.to_thread(
+            format_hospital_info_for_llm,
+            RAG_DEFAULT_BUSINESS_ID,
+        )
+        if db_hospital_ctx:
+            rag_ctx = f"{db_hospital_ctx}\n\n{rag_ctx}".strip() if rag_ctx else db_hospital_ctx
+    except Exception:
+        pass
 
     # TTL FAQ answer cache (0 LLM calls on repeat FAQ questions, works past daily cap).
     is_faq_eligible = (_fast_route(transcript) == "rag") and not history

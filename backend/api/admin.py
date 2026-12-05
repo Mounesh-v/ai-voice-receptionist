@@ -770,3 +770,22 @@ def update_admin_emergency_contacts(
         "message": "Emergency contacts updated — AI Receptionist synced",
         "contacts": saved,
     }
+
+
+@router.put("/hospital-info")
+def update_admin_hospital_info(
+    payload: dict[str, Any],
+    business_id: Optional[str] = None,
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    """Update structured Hospital Information directly in MongoDB and refresh AI cache."""
+    from services.hospital_info import upsert_hospital_info
+
+    try:
+        saved = upsert_hospital_info(payload, business_id=business_id)
+    except RuntimeError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+    return {
+        "message": "Hospital information updated — AI Receptionist synced",
+        "hospital_info": saved,
+    }

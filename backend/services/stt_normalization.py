@@ -213,11 +213,11 @@ def parse_spoken_datetime(
     iso_m = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", lower)
     if iso_m:
         parsed_date = iso_m.group(1)
-    elif re.search(r"\b(today|aaj|आज)\b", lower) or "ಇಂದು" in lower:
+    elif re.search(r"\b(today|tosay|tody|tday|aaj|आज)\b", lower) or "ಇಂದು" in lower:
         parsed_date = ref.date().isoformat()
     elif re.search(r"\b(day after tomorrow|parso|परसों)\b", lower) or "ನಾಡಿದ್ದು" in lower:
         parsed_date = (ref.date() + timedelta(days=2)).isoformat()
-    elif re.search(r"\b(tomorrow|kal|कल)\b", lower) or "ನಾಳೆ" in lower:
+    elif re.search(r"\b(tomorrow|tomorow|tommorow|tmrw|tmr|kal|कल)\b", lower) or "ನಾಳೆ" in lower:
         parsed_date = (ref.date() + timedelta(days=1)).isoformat()
     else:
         for wd_name, wd_num in _WEEKDAYS.items():

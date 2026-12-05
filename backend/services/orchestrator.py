@@ -499,20 +499,20 @@ _FAST_CRUD_PATTERNS = (
         re.I,
     ),
     re.compile(
-        r"\b(available|availability|slots?|timings?|schedule)\b.*\b"
-        r"(doctors?|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
+        r"\b(availab\w*|slots?|timings?|schedule)\b.*\b"
+        r"(doct\w*|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
         re.I,
     ),
     re.compile(
-        r"\b(doctors?|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b"
-        r".*\b(available|availability|slots?|timings?|schedule)\b",
+        r"\b(doct\w*|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b"
+        r".*\b(availab\w*|slots?|timings?|schedule)\b",
         re.I,
     ),
     re.compile(r"\b(my appointments?|check my appointment|appointment status)\b", re.I),
     re.compile(r"\b(what|which|show|list|view|check|do i have)\b.*\b(appointments?|bookings?)\b", re.I),
     re.compile(
-        r"\b(which|what|who|list|show|find|any)\b.*\b"
-        r"(doctors?|dr\.?|specialists?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
+        r"\b(which|what|who|tell|give|list|show|find|check|any)\b.*\b"
+        r"(doct\w*|dr\.?|specialists?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
         re.I,
     ),
     # Hindi & Kannada appointment / doctor availability keywords

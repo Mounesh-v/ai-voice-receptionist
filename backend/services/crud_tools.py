@@ -762,7 +762,7 @@ def build_hospital_crud_tools(
 
 
 _AVAILABILITY_RE = re.compile(
-    r"\b(available|availability|slots?|timings?|schedule)\b|"
+    r"\b(availab\w*|slots?|timings?|schedule)\b|"
     r"(उपलब्ध|स्लॉट|ಲಭ್ಯ|ಸ್ಲಾಟ್)",
     re.I,
 )
@@ -839,12 +839,16 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
                 spec for spec, kws in _SPEC_KEYWORDS.items()
                 if any(kw in lower_text for kw in kws)
             ]
-            if not matched_specs:
+            if matched_specs:
+                for d in doctors:
+                    spec = str(d.get("specialization") or "").strip()
+                    if any(ms.lower() in spec.lower() or spec.lower() in ms.lower() for ms in matched_specs):
+                        matched_docs.append(d)
+            elif re.search(r"\b(doct\w*|dr\.?)\b", lower_text) or any(w in lower_text for w in ("डॉक्टर", "ಡಾಕ್ಟರ್", "ವೈದ್ಯರು")):
+                # General doctor availability query (e.g. "doctors availability today")
+                matched_docs = doctors[:3]
+            else:
                 return None
-            for d in doctors:
-                spec = str(d.get("specialization") or "").strip()
-                if any(ms.lower() in spec.lower() or spec.lower() in ms.lower() for ms in matched_specs):
-                    matched_docs.append(d)
 
         if not matched_docs:
             date_spoken = target_date.strftime("%B %d")
@@ -910,7 +914,7 @@ def detect_crud_sub_intent(transcript: str) -> Optional[str]:
         return "reschedule"
     if any(w in text for w in ("book", "schedule", "make an appointment", "बुक", "ಬುಕ್")):
         return "booking"
-    if any(w in text for w in ("available", "availability", "slot", "उपलब्ध", "स्लॉट", "ಲಭ್ಯ", "ಸ್ಲಾಟ್")):
+    if any(w in text for w in ("availab", "slot", "उपलब्ध", "स्लॉट", "ಲಭ್ಯ", "ಸ್ಲಾಟ್")):
         return "availability"
     if any(
         w in text
@@ -1047,7 +1051,7 @@ async def run_crud_agent_turn(
             pass
         finally:
             add_metric("mongo_ms", (_time.perf_counter() - t_pre0) * 1000.0)
-    elif not pending and intent_hint in ("booking", "read"):
+    elif not pending and intent_hint in ("booking", "read", "availability"):
         t_pre0 = _time.perf_counter()
         try:
             db = get_db()

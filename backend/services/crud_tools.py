@@ -792,14 +792,17 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
     if not text or not _AVAILABILITY_RE.search(text) or _WRITE_ACTION_RE.search(text):
         return None
 
-    parsed_dt = parse_spoken_datetime(text, now=datetime.now(INDIA_TZ))
-    if not parsed_dt.get("date"):
-        return None
-
-    try:
-        target_date = date.fromisoformat(parsed_dt["date"])
-    except ValueError:
-        return None
+    now_ist = datetime.now(INDIA_TZ)
+    parsed_dt = parse_spoken_datetime(text, now=now_ist)
+    explicit_date = bool(parsed_dt.get("date"))
+    if explicit_date:
+        try:
+            target_date = date.fromisoformat(parsed_dt["date"])
+        except ValueError:
+            return None
+    else:
+        # No date mentioned -> check today during clinic hours, else tomorrow
+        target_date = now_ist.date() + timedelta(days=1) if now_ist.hour >= 17 else now_ist.date()
 
     t0 = _time.perf_counter()
     try:
@@ -833,6 +836,7 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
             if dname and dname.lower() in lower_norm:
                 matched_docs.append(d)
 
+        is_general_all = False
         if not matched_docs:
             lower_text = text.lower()
             matched_specs = [
@@ -845,8 +849,9 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
                     if any(ms.lower() in spec.lower() or spec.lower() in ms.lower() for ms in matched_specs):
                         matched_docs.append(d)
             elif re.search(r"\b(doct\w*|dr\.?)\b", lower_text) or any(w in lower_text for w in ("डॉक्टर", "ಡಾಕ್ಟರ್", "ವೈದ್ಯರು")):
-                # General doctor availability query (e.g. "doctors availability today")
-                matched_docs = doctors[:3]
+                # General / "all doctors" availability query
+                matched_docs = doctors
+                is_general_all = True
             else:
                 return None
 
@@ -858,23 +863,34 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
                 return f"{date_spoken} ರಂದು ಈ ವಿಭಾಗದಲ್ಲಿ ಯಾವುದೇ ವೈದ್ಯರು ಲಭ್ಯವಿಲ್ಲ."
             return f"I couldn't find any available doctors in that department for {date_spoken}."
 
-        summaries: list[str] = []
-        for d in matched_docs[:2]:
-            doc_id = str(d.get("doctor_id") or d["_id"])
-            avail = get_doctor_availability(doc_id, target_date)
-            raw_slots = [
-                s["start"] for s in (avail.get("slots") or []) if s.get("available")
-            ]
-            if raw_slots:
-                readable_slots = []
-                for iso_s in raw_slots[:3]:
-                    try:
-                        dt_local = datetime.fromisoformat(iso_s).astimezone(INDIA_TZ)
-                        readable_slots.append(dt_local.strftime("%I:%M %p").lstrip("0"))
-                    except Exception:
-                        readable_slots.append(iso_s)
-                sample_slots = ", ".join(readable_slots)
-                summaries.append(f"{d.get('name')} at {sample_slots}")
+        def _collect_summaries(check_date: date) -> list[str]:
+            out: list[str] = []
+            max_slots_per_doc = 2 if is_general_all and len(matched_docs) > 2 else 3
+            for d in matched_docs:
+                doc_id = str(d.get("doctor_id") or d["_id"])
+                avail = get_doctor_availability(doc_id, check_date)
+                raw_slots = [
+                    s["start"] for s in (avail.get("slots") or []) if s.get("available")
+                ]
+                if raw_slots:
+                    readable_slots = []
+                    for iso_s in raw_slots[:max_slots_per_doc]:
+                        try:
+                            dt_local = datetime.fromisoformat(iso_s).astimezone(INDIA_TZ)
+                            readable_slots.append(dt_local.strftime("%I:%M %p").lstrip("0"))
+                        except Exception:
+                            readable_slots.append(iso_s)
+                    sample_slots = ", ".join(readable_slots)
+                    spec = str(d.get("specialization") or "").strip()
+                    label = f"{d.get('name')} ({spec})" if (is_general_all and spec) else str(d.get("name"))
+                    out.append(f"{label} at {sample_slots}")
+            return out
+
+        summaries = _collect_summaries(target_date)
+        if not summaries and not explicit_date and target_date == now_ist.date():
+            # Today's slots are full/ended -> automatically check tomorrow
+            target_date = now_ist.date() + timedelta(days=1)
+            summaries = _collect_summaries(target_date)
 
         date_spoken = target_date.strftime("%B %d")
         if not summaries:

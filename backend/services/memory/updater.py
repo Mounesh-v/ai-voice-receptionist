@@ -40,6 +40,7 @@ from services.memory.tokens import (
     estimate_message_tokens,
     estimate_tokens,
 )
+from services.perf_metrics import invoke_groq_with_429_guard
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +165,7 @@ async def _maybe_update_summary(
     messages: list[dict],
 ) -> None:
     """Fold older post-cutoff messages into the rolling summary."""
-    doc = get_user_summary_doc(user_id)
+    doc = await asyncio.to_thread(get_user_summary_doc, user_id)
     cutoff = doc.get("cutoff_at")
     prior_summary = str(doc.get("summary") or "").strip()
 
@@ -204,17 +205,22 @@ async def _maybe_update_summary(
     else:
         user_prompt = f"Exchanges to summarize:\n{new_input}"
 
-    result = await _llm.ainvoke([
-        ("system", _SUMMARY_SYSTEM),
-        ("human", user_prompt),
-    ])
+    result = await invoke_groq_with_429_guard(
+        lambda: _llm.ainvoke([
+            ("system", _SUMMARY_SYSTEM),
+            ("human", user_prompt),
+        ]),
+        role="memory_summary",
+        is_final_response=False,
+        timeout_s=30.0,
+    )
 
     new_summary = str(result.content or "").strip()
     if not new_summary:
         return
 
     cutoff_at = _extract_cutoff(older)
-    save_user_summary(user_id, new_summary, cutoff_at=cutoff_at)
+    await asyncio.to_thread(save_user_summary, user_id, new_summary, cutoff_at=cutoff_at)
 
     logger.info(
         "Rolling summary updated for user %s (%d messages folded)",
@@ -246,10 +252,15 @@ async def _maybe_extract_facts(
         who = "Caller" if message["role"] == "user" else "Receptionist"
         transcript_lines.append(f"{who}: {message['content']}")
 
-    result = await _llm.ainvoke([
-        ("system", _FACTS_SYSTEM),
-        ("human", "\n".join(transcript_lines)),
-    ])
+    result = await invoke_groq_with_429_guard(
+        lambda: _llm.ainvoke([
+            ("system", _FACTS_SYSTEM),
+            ("human", "\n".join(transcript_lines)),
+        ]),
+        role="memory_facts",
+        is_final_response=False,
+        timeout_s=30.0,
+    )
 
     facts = _parse_facts(str(result.content or ""))
     if not facts:

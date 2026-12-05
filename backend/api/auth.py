@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from fastapi import APIRouter, HTTPException, Response, Request, status, Depends
 from pymongo.errors import DuplicateKeyError
@@ -42,15 +43,15 @@ async def register(payload: UserRegisterRequest):
         )
 
     # Check if email is already registered
-    existing_user = users.find_one({"email": payload.email})
+    existing_user = await asyncio.to_thread(users.find_one, {"email": payload.email})
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists"
         )
 
-    # Hash the password with bcrypt (never store plaintext)
-    hashed_pwd = hash_password(payload.password)
+    # Hash the password with bcrypt off the event loop (never store plaintext)
+    hashed_pwd = await asyncio.to_thread(hash_password, payload.password)
 
     # Security rule: Public registration MUST ALWAYS set role="user"
     user_doc = {
@@ -61,7 +62,7 @@ async def register(payload: UserRegisterRequest):
     }
 
     try:
-        result = users.insert_one(user_doc)
+        result = await asyncio.to_thread(users.insert_one, user_doc)
         user_doc["_id"] = result.inserted_id
     except DuplicateKeyError:
         raise HTTPException(
@@ -96,15 +97,18 @@ async def login(payload: UserLoginRequest, response: Response):
         )
 
     # Lookup user by email
-    user = users.find_one({"email": payload.email})
+    user = await asyncio.to_thread(users.find_one, {"email": payload.email})
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password"
         )
 
-    # Verify bcrypt password hash
-    if not verify_password(payload.password, user.get("password_hash", "")):
+    # Verify bcrypt password hash off the event loop
+    password_ok = await asyncio.to_thread(
+        verify_password, payload.password, user.get("password_hash", "")
+    )
+    if not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password"

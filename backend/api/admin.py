@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import logging
@@ -57,7 +58,7 @@ async def admin_test(current_admin: AuthenticatedUser = Depends(require_admin)):
     summary="Controlled creation of new admin accounts",
     description="Allows an authenticated admin to securely create new staff/admin accounts with role='admin'."
 )
-async def create_admin_account(
+def create_admin_account(
     payload: UserRegisterRequest,
     current_admin: AuthenticatedUser = Depends(require_admin)
 ):
@@ -287,7 +288,7 @@ def _build_call_records(db) -> list[dict[str, Any]]:
 
 
 @router.get("/ai-receptionist")
-async def get_ai_receptionist_overview(
+def get_ai_receptionist_overview(
     range: Literal["7d", "30d", "90d"] = Query(default="7d"),
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):
@@ -377,7 +378,7 @@ async def get_ai_receptionist_overview(
 
 
 @router.get("/reports")
-async def get_admin_reports(
+def get_admin_reports(
     range: Literal["7d", "30d", "90d", "year"] = Query(default="30d"),
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):
@@ -626,7 +627,7 @@ class AdminPasswordChange(BaseModel):
 
 
 @router.get("/settings")
-async def get_admin_settings(current_admin: AuthenticatedUser = Depends(require_admin)):
+def get_admin_settings(current_admin: AuthenticatedUser = Depends(require_admin)):
     db = get_db()
     if db is None:
         raise HTTPException(status_code=503, detail="Database connection unavailable")
@@ -647,7 +648,7 @@ async def get_admin_settings(current_admin: AuthenticatedUser = Depends(require_
 
 
 @router.put("/settings")
-async def update_admin_settings(
+def update_admin_settings(
     payload: SettingsPayload,
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):
@@ -662,7 +663,7 @@ async def update_admin_settings(
             {"$set": updates},
             upsert=True,
         )
-    return await get_admin_settings(current_admin)
+    return get_admin_settings(current_admin)
 
 
 @router.put("/profile")
@@ -676,11 +677,15 @@ async def update_admin_profile(
 
     new_email = payload.email.strip().lower()
     new_name = payload.displayName.strip()
-    existing = users.find_one({"email": new_email, "_id": {"$ne": ObjectId(current_admin.user_id)}})
+    existing = await asyncio.to_thread(
+        users.find_one,
+        {"email": new_email, "_id": {"$ne": ObjectId(current_admin.user_id)}},
+    )
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists")
 
-    users.update_one(
+    await asyncio.to_thread(
+        users.update_one,
         {"_id": ObjectId(current_admin.user_id)},
         {"$set": {"name": new_name, "email": new_email}},
     )
@@ -705,7 +710,7 @@ async def update_admin_profile(
 
 
 @router.post("/change-password")
-async def change_admin_password(
+def change_admin_password(
     payload: AdminPasswordChange,
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):
@@ -738,7 +743,7 @@ class EmergencyContactsUpdatePayload(BaseModel):
 
 
 @router.get("/emergency-contacts")
-async def get_admin_emergency_contacts(
+def get_admin_emergency_contacts(
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):
     """Return all configured emergency contacts (active and inactive) for admin editing."""
@@ -746,7 +751,7 @@ async def get_admin_emergency_contacts(
 
 
 @router.put("/emergency-contacts")
-async def update_admin_emergency_contacts(
+def update_admin_emergency_contacts(
     payload: EmergencyContactsUpdatePayload,
     current_admin: AuthenticatedUser = Depends(require_admin),
 ):

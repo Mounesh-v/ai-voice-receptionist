@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
@@ -89,7 +90,7 @@ async def extract_pdf(
             detail="The uploaded file is empty.",
         )
 
-    try:
+    def _parse_pages_sync() -> tuple[int, list[dict]]:
         with pymupdf.open(
             stream=pdf_bytes,
             filetype="pdf",
@@ -99,33 +100,33 @@ async def extract_pdf(
                     status_code=400,
                     detail="Password-protected PDFs are not supported.",
                 )
-
-            pages = []
-
+            extracted = []
             for page_number, page in enumerate(document, start=1):
                 text = page.get_text().strip()
-
                 if text:
-                    pages.append({
+                    extracted.append({
                         "page": page_number,
                         "text": text,
                     })
+            return len(document), extracted
 
-            if not pages:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        "No extractable text was found. "
-                        "This PDF may require OCR."
-                    ),
-                )
+    try:
+        page_count, pages = await asyncio.to_thread(_parse_pages_sync)
+        if not pages:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "No extractable text was found. "
+                    "This PDF may require OCR."
+                ),
+            )
 
-            return {
-                "filename": file.filename,
-                "page_count": len(document),
-                "extracted_pages": len(pages),
-                "pages": pages,
-            }
+        return {
+            "filename": file.filename,
+            "page_count": page_count,
+            "extracted_pages": len(pages),
+            "pages": pages,
+        }
 
     except HTTPException:
         raise
@@ -168,7 +169,7 @@ async def chunk_pdf(
             detail="The uploaded file is empty.",
         )
 
-    try:
+    def _chunk_pdf_sync() -> tuple[int, list[dict]]:
         with pymupdf.open(
             stream=pdf_bytes,
             filetype="pdf",
@@ -178,19 +179,14 @@ async def chunk_pdf(
                     status_code=400,
                     detail="Password-protected PDFs are not supported.",
                 )
-
-            chunks = []
-
+            out_chunks = []
             for page_number, page in enumerate(document, start=1):
                 page_text = page.get_text().strip()
-
                 if not page_text:
                     continue
-
                 page_chunks = splitter.split_text(page_text)
-
                 for chunk_index, chunk_text in enumerate(page_chunks):
-                    chunks.append({
+                    out_chunks.append({
                         "text": chunk_text,
                         "metadata": {
                             "filename": file.filename or "unknown.pdf",
@@ -198,19 +194,22 @@ async def chunk_pdf(
                             "chunk_index": chunk_index,
                         },
                     })
+            return len(document), out_chunks
 
-            if not chunks:
-                raise HTTPException(
-                    status_code=422,
-                    detail="No extractable text was found in the PDF.",
-                )
+    try:
+        page_count, chunks = await asyncio.to_thread(_chunk_pdf_sync)
+        if not chunks:
+            raise HTTPException(
+                status_code=422,
+                detail="No extractable text was found in the PDF.",
+            )
 
-            return {
-                "filename": file.filename,
-                "page_count": len(document),
-                "chunk_count": len(chunks),
-                "chunks": chunks,
-            }
+        return {
+            "filename": file.filename,
+            "page_count": page_count,
+            "chunk_count": len(chunks),
+            "chunks": chunks,
+        }
 
     except HTTPException:
         raise
@@ -262,7 +261,7 @@ async def index_pdf(
 
     doc_id = f"DOC-{uuid4().hex[:8].upper()}"
 
-    try:
+    def _extract_index_chunks_sync() -> tuple[int, list[dict], list[str]]:
         with pymupdf.open(
             stream=pdf_bytes,
             filetype="pdf",
@@ -273,9 +272,9 @@ async def index_pdf(
                     detail="Password-protected PDFs are not supported.",
                 )
 
-            page_count = len(document)
-            chunks = []
-            full_text_parts = []
+            p_count = len(document)
+            out_chunks = []
+            text_parts = []
 
             for page_number, page in enumerate(document, start=1):
                 page_text = page.get_text().strip()
@@ -283,12 +282,12 @@ async def index_pdf(
                 if not page_text:
                     continue
 
-                full_text_parts.append(page_text)
+                text_parts.append(page_text)
 
                 for chunk_index, text in enumerate(
                     splitter.split_text(page_text)
                 ):
-                    chunks.append({
+                    out_chunks.append({
                         "text": text,
                         "metadata": {
                             "doc_id": doc_id,
@@ -298,6 +297,10 @@ async def index_pdf(
                             "chunk_index": chunk_index,
                         },
                     })
+            return p_count, out_chunks, text_parts
+
+    try:
+        page_count, chunks, full_text_parts = await asyncio.to_thread(_extract_index_chunks_sync)
 
         if not chunks:
             raise HTTPException(
@@ -305,15 +308,17 @@ async def index_pdf(
                 detail="No extractable text was found in the PDF.",
             )
 
-        embeddings = generate_embeddings(
+        embeddings = await asyncio.to_thread(
+            generate_embeddings,
             [chunk["text"] for chunk in chunks],
-            timeout_ms=15000,
+            15000,
         )
 
-        stored_count = store_chunks(
-            chunks=chunks,
-            embeddings=embeddings,
-            business_id=resolved_business_id,
+        stored_count = await asyncio.to_thread(
+            store_chunks,
+            chunks,
+            embeddings,
+            resolved_business_id,
         )
         if QDRANT_ENABLED and stored_count == 0:
             raise HTTPException(
@@ -348,10 +353,10 @@ async def index_pdf(
 
         col = _documents_collection()
         if col is not None:
-            col.insert_one(dict(doc_record))
+            await asyncio.to_thread(col.insert_one, dict(doc_record))
 
         try:
-            refresh_hospital_info_from_db(resolved_business_id)
+            await asyncio.to_thread(refresh_hospital_info_from_db, resolved_business_id)
         except Exception as info_err:
             print("Hospital info refresh skipped:", repr(info_err))
 

@@ -850,12 +850,18 @@ async def voice(websocket: WebSocket):
             finally:
                 tts_warmup.cancel()
 
+                if current_turn_task is not None and not current_turn_task.done():
+                    current_turn_task.cancel()
+
                 for task in tasks:
                     task.cancel()
 
+                cleanup_tasks = [tts_warmup, *tasks]
+                if current_turn_task is not None:
+                    cleanup_tasks.append(current_turn_task)
+
                 await asyncio.gather(
-                    tts_warmup,
-                    *tasks,
+                    *cleanup_tasks,
                     return_exceptions=True,
                 )
 

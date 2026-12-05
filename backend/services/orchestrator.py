@@ -461,9 +461,23 @@ _SOCIAL_EXACT_MAP: dict[str, str] = {
 }
 
 
+_SOCIAL_GREETING_RE = re.compile(
+    r"^(?:hi|hello|hey|namaste|namaskar|namaskara)(?:\s+(?:there|good\s+(?:morning|afternoon|evening)))?$",
+    re.I,
+)
+
+
 def _classify_social(text: str) -> str | None:
-    cleaned = " ".join(text.lower().strip().rstrip(".,!?।॥").split())
-    return _SOCIAL_EXACT_MAP.get(cleaned)
+    cleaned = re.sub(r"[,.;:!?।॥]+", " ", (text or "").lower())
+    cleaned = " ".join(cleaned.split())
+    if not cleaned:
+        return None
+    exact = _SOCIAL_EXACT_MAP.get(cleaned)
+    if exact:
+        return exact
+    if _SOCIAL_GREETING_RE.match(cleaned):
+        return "greeting"
+    return None
 
 
 def _is_simple_social_message(text: str) -> bool:
@@ -473,7 +487,17 @@ def _is_simple_social_message(text: str) -> bool:
 
 _FAST_CRUD_PATTERNS = (
     re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
+    re.compile(r"\b(book|schedule)\b.*\b(with\s+)?(dr\.?|doctor)\b", re.I),
+    # Hinglish / reversed word order ("appointment book karna hai", "slot chahiye")
+    re.compile(r"\b(appointment|slot|booking)\b.*\b(book|schedule|karna|karwana|chahiye|lena|fix)\b", re.I),
     re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
+    re.compile(r"\b(appointment|booking)\b.*\b(cancel|reschedule|postpone|badalna|radd)\b", re.I),
+    # Informal specialty requests ("need a skin doctor", "want a heart doctor")
+    re.compile(
+        r"\b(need|want|see|find|looking\s+for)\s+(?:a|an)\s+"
+        r"(skin|heart|bone|child|kids|brain|eye|general|family|cardiolog\w*|dermatolog\w*|neurolog\w*|orthop\w*|pediatr\w*)\s*(?:doctor|specialist)?\b",
+        re.I,
+    ),
     re.compile(
         r"\b(available|availability|slots?|timings?|schedule)\b.*\b"
         r"(doctors?|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
@@ -485,6 +509,12 @@ _FAST_CRUD_PATTERNS = (
         re.I,
     ),
     re.compile(r"\b(my appointments?|check my appointment|appointment status)\b", re.I),
+    re.compile(r"\b(what|which|show|list|view|check|do i have)\b.*\b(appointments?|bookings?)\b", re.I),
+    re.compile(
+        r"\b(which|what|who|list|show|find|any)\b.*\b"
+        r"(doctors?|dr\.?|specialists?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
+        re.I,
+    ),
     # Hindi & Kannada appointment / doctor availability keywords
     re.compile(r"(अपॉइंटमेंट|बुक|रद्द|कैंसल|रीशेड्यूल|डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
     re.compile(r"(ಅಪಾಯಿಂಟ್|ಬುಕ್|ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ|ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
@@ -756,6 +786,8 @@ async def crud_node(state: TurnState) -> dict:
             history=state.get("messages") or [],
             facts=state.get("facts") or [],
             intent_hint=intent_hint,
+            language=language,
+            language_name=state.get("language_name") or "",
         )
 
     return {
@@ -848,6 +880,34 @@ async def generate_node(state: TurnState) -> dict:
     memory_context = state.get("memory_context") or ""
     history = state.get("history") or []
     rag_ctx = state.get("rag_context") or ""
+
+    # Fallback to structured Hospital Info when vector RAG has no chunks (e.g., Gemini/Qdrant offline)
+    if not rag_ctx:
+        try:
+            from services.hospital_info import DEFAULT_HOSPITAL_INFO
+            from database.mongodb import get_db
+
+            info = DEFAULT_HOSPITAL_INFO
+            db = get_db()
+            if db is not None:
+                stored = db["hospital_info"].find_one({"business_id": RAG_DEFAULT_BUSINESS_ID})
+                if stored:
+                    info = stored
+            hours = ", ".join(info.get("outpatient_hours") or [])
+            depts = ", ".join(
+                d.get("title", "") for d in (info.get("departments") or []) if isinstance(d, dict) and d.get("title")
+            )
+            rag_ctx = (
+                f"Hospital Name: {info.get('hospital_name', 'City Care Hospital')}\n"
+                f"Address / Location: {info.get('address', '')}\n"
+                f"Phone: {info.get('phone', '')} | Email: {info.get('email', '')}\n"
+                f"Outpatient / Visiting Hours: {hours}\n"
+                f"Emergency: {info.get('emergency_badge', '24/7 Emergency Care')} — "
+                f"{info.get('emergency_description', '')} Helpline: {info.get('emergency_helpline', '')}\n"
+                f"Departments: {depts}"
+            )
+        except Exception:
+            pass
 
     # TTL FAQ answer cache (0 LLM calls on repeat FAQ questions, works past daily cap).
     is_faq_eligible = (_fast_route(transcript) == "rag") and not history

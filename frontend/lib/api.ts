@@ -98,9 +98,9 @@ export async function apiRequest(
   };
 
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...options,
     credentials: "include",
     headers,
-    ...options,
   });
 
   return response;

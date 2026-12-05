@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { gsap, useGSAP } from "@/lib/gsap";
 import {
+  BarChart3,
   BookOpen,
   CalendarDays,
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
   Headset,
   LayoutDashboard,
   LogOut,
+  Settings,
   Stethoscope,
   UsersRound,
   X,
@@ -31,6 +33,8 @@ const icons = {
   patients: UsersRound,
   receptionist: Headset,
   knowledge: BookOpen,
+  reports: BarChart3,
+  settings: Settings,
   logout: LogOut,
 } satisfies Record<NavigationKey, typeof LayoutDashboard>;
 

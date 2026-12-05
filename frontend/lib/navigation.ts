@@ -5,6 +5,8 @@ export type NavigationKey =
   | "patients"
   | "receptionist"
   | "knowledge"
+  | "reports"
+  | "settings"
   | "logout";
 
 export type NavigationItem = {
@@ -28,6 +30,8 @@ export const navigationItems: NavigationItem[] = [
     label: "Knowledge Base",
     href: "/admin/knowledge-base",
   },
+  { key: "reports", label: "Reports", href: "/admin/reports" },
+  { key: "settings", label: "Settings", href: "/admin/settings" },
   { key: "logout", label: "Logout", href: "/admin/logout" },
 ];
 

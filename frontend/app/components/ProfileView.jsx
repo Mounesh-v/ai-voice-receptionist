@@ -1,27 +1,70 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Camera, CheckCircle } from "lucide-react";
 import { FormSkeleton } from "../../components/ui/Skeleton";
 import { tactilePressProps } from "../../lib/gsap";
+import { apiRequest, parseApiError } from "../../lib/api";
 import { toast } from "sonner";
 
 export default function ProfileView({ user, isLoading = false }) {
   const [name, setName] = useState(user?.name || "Patient");
   const [email] = useState(user?.email || "patient@hospital.com");
-  const [phone, setPhone] = useState("9876543210");
-  const [dob, setDob] = useState("1990-03-15");
+  const [phone, setPhone] = useState("");
+  const [dob, setDob] = useState("");
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadProfile() {
+      if (!user) return;
+      try {
+        const res = await apiRequest("/api/customers/me");
+        if (res.ok && active) {
+          const data = await res.json();
+          const profile = data?.profile || data;
+          if (profile?.phone) setPhone(profile.phone);
+          if (profile?.date_of_birth) setDob(String(profile.date_of_birth).slice(0, 10));
+        }
+      } catch {
+        // Keep existing form state if profile hasn't been created yet
+      }
+    }
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   if (isLoading || !user) {
     return <FormSkeleton />;
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSaved(true);
-    toast.success("Profile details updated", { id: "profile-save" });
-    setTimeout(() => setSaved(false), 3000);
+    setSaving(true);
+    try {
+      const payload = {};
+      if (phone.trim()) payload.phone = phone.trim();
+      if (dob.trim()) payload.date_of_birth = dob.trim();
+      const res = await apiRequest("/api/customers/me", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errMsg = await parseApiError(res);
+        toast.error(errMsg, { id: "profile-save" });
+        return;
+      }
+      setSaved(true);
+      toast.success("Profile details updated", { id: "profile-save" });
+      setTimeout(() => setSaved(false), 3000);
+    } catch {
+      toast.error("Could not save profile. Please try again.", { id: "profile-save" });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -52,7 +95,9 @@ export default function ProfileView({ user, isLoading = false }) {
             </div>
             <div className="text-center sm:text-left">
               <h3 className="text-base font-medium text-foreground">{name}</h3>
-              <p className="font-mono text-xs text-muted">Patient ID: MED-449102</p>
+              <p className="font-mono text-xs text-muted">
+                Patient ID: {user?.id ? user.id.slice(-8).toUpperCase() : "PATIENT"}
+              </p>
               <button
                 type="button"
                 onClick={() => toast.success("Profile photo updated", { id: "profile-photo" })}

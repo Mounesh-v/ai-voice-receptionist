@@ -48,7 +48,7 @@ from services.conversation_memory import (
 router = APIRouter()
 
 
-@router.get("/api/voice/capacity")
+@router.get("/voice/capacity")
 async def voice_capacity_status():
     """Expose current active calls, 60s token budget, and daily request guard status."""
     return get_capacity_state().snapshot()

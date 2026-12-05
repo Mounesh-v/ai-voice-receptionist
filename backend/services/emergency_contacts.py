@@ -59,9 +59,12 @@ _CRITICAL_EMERGENCY_RE = re.compile(
     r"can'?t\s+breathe|cannot\s+breathe|difficulty\s+breathing|trouble\s+breathing|shortness\s+of\s+breath|"
     r"severe\s+bleeding|heavy\s+bleeding|bleeding\s+heavily|"
     r"unconscious|passed\s+out|not\s+breathing|stopped\s+breathing|"
+    r"won'?t\s+wake\s+up|not\s+waking\s+up|can'?t\s+wake\s+(?:him|her|them|up)|unresponsive|not\s+responding|"
     r"stroke|seizure|fitting|convulsion|"
     r"major\s+accident|road\s+accident|car\s+accident|bad\s+accident|"
-    r"suicide|kill\s+myself|overdose|poisoning|"
+    r"suicide|kill\s+myself|overdos(?:e|ed|ing)|poison(?:ed|ing)?|"
+    r"(?:swallowed|took|ingested|drank)\s+(?:too\s+many|a\s+lot\s+of|all\s+the|multiple|several)?\s*(?:sleeping\s+)?(?:pills?|tablets?|capsules?|medicine|poison|bleach|chemical)|"
+    r"choking|drowning|anaphylaxis|throat\s+closing|"
     r"medical\s+emergency|emergency\s+help|call\s+an?\s+ambulance|need\s+an?\s+ambulance"
     r")\b",
     re.IGNORECASE,

@@ -328,6 +328,21 @@ def create_appointment_record(
     # 2. Get MongoDB collections
     appointments, slots_collection = collections()
 
+    # 2b. Verify doctor exists and is available
+    db = get_db()
+    if db is not None:
+        doctor_doc = db["doctors"].find_one({"doctor_id": payload.doctor_id})
+        if doctor_doc is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Selected doctor not found",
+            )
+        if not doctor_doc.get("available", True):
+            raise HTTPException(
+                status_code=400,
+                detail="Selected doctor is currently unavailable",
+            )
+
     # 3. Verify authenticated user exists
     users = get_users_collection()
     user_doc = (

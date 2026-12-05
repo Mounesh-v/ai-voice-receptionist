@@ -29,10 +29,20 @@ _AFFIRMATIVE_EXACT = {
 
 _NEGATIVE_EXACT = {
     "no", "nope", "nah", "cancel", "stop", "abort", "never mind", "nevermind",
+    "forget it", "leave it", "drop it", "cancel that", "cancel it",
     "wrong", "incorrect", "don't", "dont", "do not",
-    "nahi", "nahin", "mat karo", "नहीं", "मत करो",
-    "illa", "beda", "ಬೇಡ", "ಇಲ್ಲ",
+    "nahi", "nahin", "mat karo", "नहीं", "मत करो", "रद्द करो",
+    "illa", "beda", "ಬೇಡ", "ಇಲ್ಲ", "ರದ್ದು",
 }
+
+_ABORT_PHRASE_RE = re.compile(
+    r"\b(never\s*mind|cancel\s+(?:that|it|this|the\s+booking|booking)?|"
+    r"forget\s+(?:it|that|this)|leave\s+it|drop\s+it|stop\s+(?:it|this|the\s+booking)?|"
+    r"abort|don'?t\s+(?:book|bother|do\s+it|proceed)|do\s+not\s+(?:book|proceed)|"
+    r"mat\s+karo|chhodo|rehne\s+do)\b|"
+    r"(मत\s*करो|रद्द\s*करो|छोड़ो|रहने\s*दो|ಬೇಡ|ರದ್ದು\s*ಮಾಡಿ|ಬಿಡಿ)",
+    re.IGNORECASE,
+)
 
 _CORRECTION_RE = re.compile(
     r"\b(no|nope|not|instead|change|make it|actually|nahi|illa|beda)\b",
@@ -116,7 +126,8 @@ def get_localized_prompt(prompts: dict[str, str], language_code: str) -> str:
 
 def classify_confirmation(text: str) -> ConfirmationKind:
     """Deterministically classify a turn as affirmative, negative, correction, or unclear."""
-    cleaned = " ".join((text or "").lower().strip().rstrip(".,!?।").split())
+    cleaned = re.sub(r"[,.;:!?।॥]+", " ", (text or "").lower())
+    cleaned = " ".join(cleaned.split())
     if not cleaned:
         return "unclear"
 
@@ -126,9 +137,15 @@ def classify_confirmation(text: str) -> ConfirmationKind:
         return "negative"
 
     words = cleaned.split()
-    # Short affirmative phrases like "yes please", "yes book it", "haan confirm"
-    if len(words) <= 4 and words[0] in {"yes", "yeah", "yep", "ok", "okay", "sure", "haan", "ha", "ji", "houdu"}:
+    # Explicit abort/cancel phrases (e.g. "Never mind, cancel that.", "forget it, stop")
+    if len(words) <= 10 and _ABORT_PHRASE_RE.search(cleaned):
+        return "negative"
+    # Natural affirmative phrases like "yes, please confirm the booking", "yes book it", "haan confirm"
+    if len(words) <= 8 and words[0] in {"yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "haan", "ha", "ji", "houdu"}:
         if not _CORRECTION_RE.search(" ".join(words[1:])):
+            return "affirmative"
+    if len(words) <= 6 and " ".join(words[:2]) in {"please confirm", "please book", "go ahead"}:
+        if not _CORRECTION_RE.search(cleaned):
             return "affirmative"
 
     # Negative + extra detail (e.g. "no, Thursday" or "make it 4 PM") -> correction

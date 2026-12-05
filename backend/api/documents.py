@@ -52,26 +52,41 @@ def _format_document(doc: dict) -> dict:
     }
 
 
+async def _read_pdf_bounded(file: UploadFile) -> bytes:
+    """Read uploaded PDF in chunks up to MAX_PDF_SIZE to prevent RAM exhaustion."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_PDF_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="The PDF must be 20 MB or smaller.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/documents/extract")
-async def extract_pdf(file: UploadFile = File(...)):
+async def extract_pdf(
+    file: UploadFile = File(...),
+    admin: AuthenticatedUser = Depends(require_admin),
+):
     if file.content_type != "application/pdf":
         raise HTTPException(
             status_code=400,
             detail="Please upload a PDF file.",
         )
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await _read_pdf_bounded(file)
 
     if not pdf_bytes:
         raise HTTPException(
             status_code=400,
             detail="The uploaded file is empty.",
-        )
-
-    if len(pdf_bytes) > MAX_PDF_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="The PDF must be 10 MB or smaller.",
         )
 
     try:
@@ -135,25 +150,22 @@ splitter = RecursiveCharacterTextSplitter(
 
 
 @router.post("/documents/chunk")
-async def chunk_pdf(file: UploadFile = File(...)):
+async def chunk_pdf(
+    file: UploadFile = File(...),
+    admin: AuthenticatedUser = Depends(require_admin),
+):
     if file.content_type != "application/pdf":
         raise HTTPException(
             status_code=400,
             detail="Please upload a PDF file.",
         )
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await _read_pdf_bounded(file)
 
     if not pdf_bytes:
         raise HTTPException(
             status_code=400,
             detail="The uploaded file is empty.",
-        )
-
-    if len(pdf_bytes) > MAX_PDF_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="The PDF must be 10 MB or smaller.",
         )
 
     try:
@@ -222,6 +234,7 @@ async def index_pdf(
     description: str = Form(default=""),
     uploaded_by: str = Form(default="Admin"),
     file: UploadFile = File(...),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
     resolved_business_id = (
         (business_id or "").strip()
@@ -239,18 +252,12 @@ async def index_pdf(
             detail="Please upload a PDF file.",
         )
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await _read_pdf_bounded(file)
 
     if not pdf_bytes:
         raise HTTPException(
             status_code=400,
             detail="The uploaded file is empty.",
-        )
-
-    if len(pdf_bytes) > MAX_PDF_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="The PDF must be 20 MB or smaller.",
         )
 
     doc_id = f"DOC-{uuid4().hex[:8].upper()}"

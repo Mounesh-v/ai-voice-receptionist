@@ -36,6 +36,8 @@ class UserRegisterRequest(BaseModel):
     def validate_password(cls, v: str) -> str:
         if len(v.strip()) < 6:
             raise ValueError("Password must be at least 6 characters long")
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must be 72 bytes or fewer")
         return v
 
 

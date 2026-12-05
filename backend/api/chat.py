@@ -3,6 +3,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from database.mongodb import get_db
 from middleware.auth import AuthenticatedUser, require_authenticated_user
 from services.orchestrator import run_turn
 
@@ -55,7 +56,27 @@ async def chat(
     try:
         lang = request.language or "en-IN"
         lang_name = _LANGUAGE_NAMES.get(lang, "English")
-        conv_id = request.conversation_id or f"text_{current_user.user_id}"
+        default_conv_id = f"text_{current_user.user_id}"
+        requested_conv_id = (request.conversation_id or "").strip()
+
+        if not requested_conv_id or requested_conv_id == default_conv_id:
+            conv_id = default_conv_id
+        else:
+            # Verify ownership before allowing access to a client-supplied conversation_id
+            if requested_conv_id.startswith("text_") and requested_conv_id != default_conv_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Access denied to this conversation.",
+                )
+            db = get_db()
+            if db is not None:
+                conv_doc = db["conversations"].find_one({"_id": requested_conv_id}, {"user_id": 1})
+                if conv_doc and str(conv_doc.get("user_id")) != str(current_user.user_id):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Access denied to this conversation.",
+                    )
+            conv_id = requested_conv_id
 
         result = await run_turn(
             user_id=current_user.user_id,
@@ -82,9 +103,11 @@ async def chat(
             ui_events=ui_events,
         )
 
+    except HTTPException:
+        raise
     except Exception as error:
         print("Chat API error:", repr(error))
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="An internal error occurred while processing your message.",
         )

@@ -1,4 +1,5 @@
 
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Any, Optional
@@ -134,7 +135,7 @@ def list_doctors(
 
     if specialization:
         query["specialization"] = {
-            "$regex": f"^{specialization}$",
+            "$regex": f"^{re.escape(specialization.strip())}$",
             "$options": "i"
         }
 
@@ -199,6 +200,8 @@ def update_doctor(
         changes["updated_at"] = datetime.now(timezone.utc).isoformat()
         doctors.update_one({"doctor_id": doctor_id}, {"$set": changes})
         existing.update(changes)
+        invalidate_doctor_cache()
+        refresh_hospital_keyterms()
 
     existing.pop("_id", None)
     return {
@@ -220,6 +223,9 @@ def delete_doctor(
             status_code=404,
             detail="Doctor not found"
         )
+
+    invalidate_doctor_cache()
+    refresh_hospital_keyterms()
 
     return {
         "message": "Doctor removed successfully",

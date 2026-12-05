@@ -213,11 +213,11 @@ def parse_spoken_datetime(
     iso_m = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", lower)
     if iso_m:
         parsed_date = iso_m.group(1)
-    elif re.search(r"\b(today|aaj|आज)\b", lower):
+    elif re.search(r"\b(today|aaj|आज)\b", lower) or "ಇಂದು" in lower:
         parsed_date = ref.date().isoformat()
-    elif re.search(r"\b(day after tomorrow|parso|परसों)\b", lower):
+    elif re.search(r"\b(day after tomorrow|parso|परसों)\b", lower) or "ನಾಡಿದ್ದು" in lower:
         parsed_date = (ref.date() + timedelta(days=2)).isoformat()
-    elif re.search(r"\b(tomorrow|kal|कल)\b", lower):
+    elif re.search(r"\b(tomorrow|kal|कल)\b", lower) or "ನಾಳೆ" in lower:
         parsed_date = (ref.date() + timedelta(days=1)).isoformat()
     else:
         for wd_name, wd_num in _WEEKDAYS.items():
@@ -241,11 +241,19 @@ def parse_spoken_datetime(
         if 0 <= hh <= 23 and 0 <= mm <= 59:
             parsed_time = f"{hh:02d}:{mm:02d}"
     else:
+        baje_m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(?:baje|बजे|ಗಂಟೆಗೆ)\b", lower)
         w_m = re.search(
             r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(a\.?m\.?|p\.?m\.?)\b",
             lower,
         )
-        if w_m:
+        if baje_m:
+            hh = int(baje_m.group(1))
+            mm = int(baje_m.group(2) or 0)
+            if re.search(r"\b(afternoon|dopahar|evening|shaam|raat|night)\b", lower) and 1 <= hh < 12:
+                hh += 12
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                parsed_time = f"{hh:02d}:{mm:02d}"
+        elif w_m:
             hh = _NUMBER_WORDS[w_m.group(1)]
             mer = w_m.group(2).replace(".", "")
             if mer == "pm" and hh < 12:

@@ -1,12 +1,12 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
-RAG_DEFAULT_BUSINESS_ID = os.getenv(
-    "RAG_DEFAULT_BUSINESS_ID",
-    "",
-).strip()
+RAG_DEFAULT_BUSINESS_ID = (
+    os.getenv("RAG_DEFAULT_BUSINESS_ID", "").strip() or "demo-business-001"
+)
 
 # Deepgram (Voice Receptionist)
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")

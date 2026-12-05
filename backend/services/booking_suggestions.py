@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 DOCTOR_CACHE_TTL_S = float(os.getenv("DOCTOR_CACHE_TTL_S", "60.0"))
 BOOKING_SUGGESTION_TTL_S = int(os.getenv("BOOKING_SUGGESTION_TTL_S", "600"))
-SUGGESTION_BUILD_TIMEOUT_S = float(os.getenv("SUGGESTION_BUILD_TIMEOUT_S", "0.4"))
+SUGGESTION_BUILD_TIMEOUT_S = float(os.getenv("SUGGESTION_BUILD_TIMEOUT_S", "1.5"))
 
 _DOCTOR_CACHE: dict[str, Any] = {"expires_at": 0.0, "doctors": []}
 
@@ -73,6 +73,11 @@ _TEMPLATES: dict[str, dict[str, str]] = {
         "en-IN": "Let me confirm: {doctor} on {date} at {time}. Is that correct?",
         "hi-IN": "पुष्टि कर लें: {doctor}, {date} को {time} बजे। क्या यह सही है?",
         "kn-IN": "ದೃಢೀಕರಿಸಿ: {doctor}, {date} ರಂದು {time} ಕ್ಕೆ. ಇದು ಸರಿಯೇ?",
+    },
+    "confirm_reschedule_prompt": {
+        "en-IN": "Let me confirm: reschedule your appointment with {doctor} to {date} at {time}. Is that correct?",
+        "hi-IN": "पुष्टि कर लें: {doctor} के साथ आपका अपॉइंटमेंट {date} को {time} बजे रीशेड्यूल करना है। क्या यह सही है?",
+        "kn-IN": "ದೃಢೀಕರಿಸಿ: {doctor} ಅವರೊಂದಿಗಿನ ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಅನ್ನು {date} ರಂದು {time} ಕ್ಕೆ ಬದಲಾಯಿಸಬೇಕೇ?",
     },
     "other_doctor": {
         "en-IN": "Please say or type the doctor's name you prefer.",
@@ -204,13 +209,13 @@ def _fetch_doctors_sync() -> list[dict[str, Any]]:
             db["doctors"]
             .find(
                 {"available": True},
-                {"_id": 1, "name": 1, "specialization": 1, "qualification": 1, "experience": 1},
+                {"_id": 1, "doctor_id": 1, "name": 1, "specialization": 1, "qualification": 1, "experience": 1},
             )
-            .limit(5)
+            .limit(20)
         )
         out = [
             {
-                "id": str(d["_id"]),
+                "id": str(d.get("doctor_id") or d["_id"]),
                 "name": str(d.get("name") or "").strip(),
                 "specialization": str(d.get("specialization") or "").strip(),
                 "qualification": str(d.get("qualification") or "").strip(),
@@ -255,13 +260,22 @@ _ORDINALS: dict[str, int] = {
 }
 
 _SPEC_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "Cardiology": ("cardiologist", "cardiology", "heart", "chest"),
-    "Dermatology": ("dermatologist", "dermatology", "skin"),
-    "Neurology": ("neurologist", "neurology", "brain", "headache"),
-    "Orthopedics": ("orthopedic", "orthopedics", "orthopaedic", "bone", "joint"),
-    "Pediatrics": ("pediatrician", "pediatrics", "child", "baby"),
-    "General Physician": ("general physician", "physician", "fever", "cold", "general"),
+    "Cardiology": ("cardiologist", "cardiology", "heart", "chest", "heart doctor"),
+    "Dermatology": ("dermatologist", "dermatology", "skin", "rash", "acne", "eczema", "skin doctor"),
+    "Neurology": ("neurologist", "neurology", "brain", "headache", "migraine", "nerve", "brain doctor"),
+    "Orthopedics": ("orthopedic", "orthopedics", "orthopaedic", "bone", "joint", "fracture", "knee", "bone doctor"),
+    "Pediatrics": ("pediatrician", "pediatrics", "child", "baby", "kids", "child doctor", "kids doctor"),
+    "General Physician": ("general physician", "physician", "fever", "cold", "general", "family doctor"),
 }
+
+_EXPLICIT_DR_NAME_RE = re.compile(r"\bdr\.?\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+)?)", re.I)
+_DR_NAME_STOPWORDS = {
+    "today", "tomorrow", "yesterday", "tonight", "now", "next", "this",
+    "on", "at", "for", "in", "by", "from", "to", "with", "please", "plz",
+    "morning", "afternoon", "evening", "night", "kal", "aaj", "parso",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+}
+_PAST_DATE_WORD_RE = re.compile(r"\b(yesterday|last\s+week|last\s+month|last\s+night)\b", re.I)
 
 
 def is_mid_booking_info_question(text: str) -> bool:
@@ -554,8 +568,9 @@ async def _build_confirm_step(
         {"id": "confirm_change", "label": "Change time", "sublabel": "Pick another", "value": "change", "kind": "confirm"},
         {"id": "confirm_cancel", "label": "Cancel", "sublabel": "Abort", "value": "no", "kind": "confirm"},
     ]
+    prompt_key = "confirm_reschedule_prompt" if state.get("mode") == "reschedule" else "confirm_prompt"
     prompt_text = _tpl(
-        "confirm_prompt",
+        prompt_key,
         language,
         doctor=doc_name,
         date=_format_date_spoken(iso_date),
@@ -657,36 +672,134 @@ async def handle_booking_suggestion_turn(
     # Start a new suggestion flow on explicit booking/reschedule intent
     if state is None:
         lower = cleaned.lower()
-        is_resched = any(w in lower for w in ("reschedule", "postpone", "रीशेड्यूल", "ಬದಲಾಯಿಸಿ"))
-        is_book = any(w in lower for w in ("book", "schedule", "make an appointment", "बुक", "ಬುಕ್"))
+        is_cancel_intent = any(w in lower for w in ("cancel", "रद्द", "कैंसल", "ರದ್ದು", "ಕ್ಯಾನ್ಸಲ್"))
+        is_resched = any(w in lower for w in ("reschedule", "postpone", "move my appointment", "change my appointment", "रीशेड्यूल", "ಬದಲಾಯಿಸಿ"))
+        is_book = (
+            not is_cancel_intent
+            and (
+                any(w in lower for w in ("book", "schedule", "make an appointment", "बुक", "ಬುಕ್"))
+                or ("ಅಪಾಯಿಂಟ್" in lower and any(w in lower for w in ("ಬೇಕು", "ಬೇಕಾಗಿದೆ", "ಮಾಡಿ", "ನಿಗದಿ")))
+                or ("अपॉइंटमेंट" in lower and any(w in lower for w in ("चाहिए", "लेना", "कराना", "करना")))
+                or bool(re.search(r"\b(need|want|see|find|looking for)\s+(?:a|an)\s+(?:skin|heart|bone|child|kids|brain|eye|general|family)\s+doctor\b", lower))
+            )
+        )
         if not (is_book or is_resched):
             return None
 
-        state = {"mode": "reschedule" if is_resched else "book"}
-        if is_resched and user_id:
-            appts = await asyncio.to_thread(get_scheduled_appointments, str(user_id))
-            if not appts:
-                return None  # Let existing CRUD flow reply cleanly
-            first_appt = appts[0]
-            state["appointment_id"] = str(first_appt.get("id") or first_appt.get("_id") or "")
-            state["doctor_id"] = str(first_appt.get("doctor_id") or "")
-            state["doctor_name"] = str(first_appt.get("doctor_name") or "your doctor")
-            try:
-                prompt_text, state, ev = await asyncio.wait_for(
-                    _build_date_step(state, language),
-                    timeout=SUGGESTION_BUILD_TIMEOUT_S,
-                )
-            except Exception:
-                return None
-            await save_booking_state(conversation_id, state)
-            return {"response": prompt_text, "events": [ev] if ev else []}
-
         # Pre-seed date/time if caller already spoke them in the initial utterance
-        parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+        now_ist = datetime.now(INDIA_TZ)
+        parsed_dt = parse_spoken_datetime(cleaned, now=now_ist)
+        past_date_notice = ""
+        if _PAST_DATE_WORD_RE.search(cleaned):
+            past_date_notice = "I can't book appointments for past dates, so here are the next available options. "
+            parsed_dt["date"] = None
+        elif parsed_dt.get("date"):
+            try:
+                if date.fromisoformat(parsed_dt["date"]) < now_ist.date():
+                    past_date_notice = "I can't book appointments for past dates, so here are the next available options. "
+                    parsed_dt["date"] = None
+            except ValueError:
+                parsed_dt["date"] = None
+
+        state = {"mode": "reschedule" if is_resched else "book"}
         if parsed_dt.get("date"):
             state["date"] = parsed_dt["date"]
         if parsed_dt.get("time"):
             state["time"] = parsed_dt["time"]
+
+        if is_resched and user_id:
+            appts = await asyncio.to_thread(get_scheduled_appointments, str(user_id))
+            if not appts:
+                return None  # Let existing CRUD flow reply cleanly
+            docs = await asyncio.to_thread(_fetch_doctors_sync)
+            doc_name_map = {d["id"]: d["name"] for d in docs}
+
+            # Prefer an appointment matching a doctor named in the utterance
+            target_appt = appts[0]
+            for a in appts:
+                did = str(a.get("doctor_id") or "")
+                dname = str(a.get("doctor_name") or doc_name_map.get(did) or "")
+                dlow = dname.lower()
+                no_dr = dlow.replace("dr.", "").strip()
+                if dlow and (dlow in lower or (no_dr and no_dr in lower)):
+                    target_appt = a
+                    break
+
+            target_doc_id = str(target_appt.get("doctor_id") or "")
+            state["appointment_id"] = str(target_appt.get("appointment_id") or target_appt.get("id") or target_appt.get("_id") or "")
+            state["doctor_id"] = target_doc_id
+            state["doctor_name"] = str(target_appt.get("doctor_name") or doc_name_map.get(target_doc_id) or "your doctor")
+            try:
+                if state.get("date") and state.get("time"):
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_confirm_step(conversation_id, state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                elif state.get("date"):
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_time_step(state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                else:
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_date_step(state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+            except Exception:
+                return None
+            if past_date_notice:
+                prompt_text = past_date_notice + prompt_text
+            await save_booking_state(conversation_id, state)
+            return {"response": prompt_text, "events": [ev] if ev else []}
+
+        # Pre-match explicit doctor name if the caller already named one (e.g. "Book with Dr. Sarah Johnson tomorrow at 10 AM")
+        missing_doc_notice = ""
+        try:
+            docs = await asyncio.to_thread(_fetch_doctors_sync)
+            matched_doc = None
+            lower_cleaned = cleaned.lower()
+            for d in docs:
+                full_name = (d.get("name") or "").lower()
+                no_dr = full_name.replace("dr.", "").strip()
+                if full_name and (full_name in lower_cleaned or (no_dr and no_dr in lower_cleaned)):
+                    matched_doc = d
+                    break
+
+            if matched_doc:
+                state["doctor_id"] = matched_doc["id"]
+                state["doctor_name"] = matched_doc["name"]
+                state["department"] = matched_doc.get("specialization") or ""
+                if state.get("date") and state.get("time"):
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_confirm_step(conversation_id, state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                elif state.get("date"):
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_time_step(state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                else:
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_date_step(state, language),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                if ev:
+                    if past_date_notice:
+                        prompt_text = past_date_notice + prompt_text
+                    await save_booking_state(conversation_id, state)
+                    return {"response": prompt_text, "events": [ev]}
+            else:
+                dr_m = _EXPLICIT_DR_NAME_RE.search(cleaned)
+                if dr_m:
+                    raw_tokens = dr_m.group(1).strip().split()
+                    while len(raw_tokens) > 1 and raw_tokens[-1].lower() in _DR_NAME_STOPWORDS:
+                        raw_tokens.pop()
+                    if raw_tokens and raw_tokens[0].lower() not in _DR_NAME_STOPWORDS:
+                        requested_dr = f"Dr. {' '.join(raw_tokens).title()}"
+                        missing_doc_notice = f"We don't have a {requested_dr} at our hospital. "
+        except Exception:
+            pass
 
         try:
             prompt_text, state, ev = await asyncio.wait_for(
@@ -697,6 +810,8 @@ async def handle_booking_suggestion_turn(
             return None
         if not ev:
             return None
+        if missing_doc_notice or past_date_notice:
+            prompt_text = f"{missing_doc_notice}{past_date_notice}{prompt_text}"
         await save_booking_state(conversation_id, state)
         return {"response": prompt_text, "events": [ev]}
 
@@ -714,6 +829,15 @@ async def handle_booking_suggestion_turn(
         chosen_opt = next((o for o in offered if o.get("id") == opt_id), None)
         if chosen_opt is None:
             return {"response": _tpl("unresolved", language), "events": [rebuild_suggestions_event(state)]}
+
+    # 1b. Spoken/typed abort from any active stage (e.g. "Never mind, cancel that.")
+    if chosen_opt is None and stage != "confirm" and classify_confirmation(cleaned) == "negative":
+        await clear_booking_state(conversation_id)
+        await clear_pending_action(conversation_id)
+        return {
+            "response": _tpl("cancelled_ok", language),
+            "events": [{"type": "booking_suggestions_clear"}],
+        }
 
     # 2. Spoken/typed "Other"
     if chosen_opt is None and _OTHER_RE.match(cleaned):

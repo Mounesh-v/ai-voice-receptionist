@@ -284,6 +284,50 @@ class CancelAppointmentInput(BaseModel):
 # Tool Factory (binds authenticated user context; enforces auth & confirmation)
 # ---------------------------------------------------------------------------
 
+def _get_doctors_name_map() -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    try:
+        db = get_db()
+        if db is not None:
+            for d in db["doctors"].find({}, {"doctor_id": 1, "name": 1}):
+                name = str(d.get("name") or "").strip()
+                if not name:
+                    continue
+                if d.get("doctor_id"):
+                    mapping[str(d["doctor_id"])] = name
+                mapping[str(d["_id"])] = name
+    except Exception:
+        pass
+    return mapping
+
+
+def _format_appointment_for_llm(apt: dict[str, Any], docs_map: dict[str, str]) -> dict[str, Any]:
+    """Format an appointment document with IST local date/time and resolved doctor_name."""
+    apt_id = str(apt.get("appointment_id") or apt.get("id") or apt.get("_id") or "")
+    doc_id = str(apt.get("doctor_id") or "")
+    doc_name = apt.get("doctor_name") or docs_map.get(doc_id) or doc_id or "your doctor"
+    date_local = apt.get("appointment_date") or ""
+    time_local = apt.get("appointment_time") or ""
+    iso_start = apt.get("appointment_start")
+    if iso_start:
+        try:
+            dt_ist = datetime.fromisoformat(str(iso_start)).astimezone(INDIA_TZ)
+            date_local = dt_ist.strftime("%B %d, %Y")
+            time_local = dt_ist.strftime("%I:%M %p").lstrip("0")
+        except Exception:
+            pass
+    return {
+        "appointment_id": apt_id,
+        "doctor_id": doc_id,
+        "doctor_name": doc_name,
+        "service": apt.get("service"),
+        "date": date_local,
+        "time": time_local,
+        "timezone": "IST",
+        "status": apt.get("status"),
+    }
+
+
 def build_hospital_crud_tools(
     *,
     user_id: Optional[str],
@@ -455,13 +499,26 @@ def build_hospital_crud_tools(
             return json.dumps(auth_err)
 
         try:
-            appointments = await asyncio.to_thread(
-                get_scheduled_appointments,
-                user_id=str(user_id),
-            )
-            if status != "all":
-                appointments = [a for a in (appointments or []) if a.get("status") == status]
-            return json.dumps({"status": "ok", "appointments": appointments or []})
+            if status == "scheduled":
+                appointments = await asyncio.to_thread(
+                    get_scheduled_appointments,
+                    user_id=str(user_id),
+                )
+            else:
+                def _fetch_all_appts():
+                    db = get_db()
+                    if db is None:
+                        return []
+                    q: dict[str, Any] = {"user_id": str(user_id)}
+                    if status != "all":
+                        q["status"] = status
+                    docs = db["appointments"].find(q).sort("appointment_start", -1).limit(20)
+                    return [{k: v for k, v in d.items() if k != "_id"} for d in docs]
+
+                appointments = await asyncio.to_thread(_fetch_all_appts)
+            docs_map = await asyncio.to_thread(_get_doctors_name_map)
+            formatted = [_format_appointment_for_llm(a, docs_map) for a in (appointments or [])]
+            return json.dumps({"status": "ok", "appointments": formatted})
         except HTTPException as exc:
             return json.dumps({"status": "error", "message": exc.detail})
         except Exception as exc:
@@ -753,7 +810,7 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
         doctors = list(
             db["doctors"].find(
                 {"available": True},
-                {"name": 1, "specialization": 1},
+                {"doctor_id": 1, "name": 1, "specialization": 1},
             )
         )
         if not doctors:
@@ -799,10 +856,20 @@ def try_deterministic_availability(transcript: str, language: str = "en-IN") -> 
 
         summaries: list[str] = []
         for d in matched_docs[:2]:
-            avail = get_doctor_availability(str(d["_id"]), target_date)
-            slots = avail.get("available_slots") or []
-            if slots:
-                sample_slots = ", ".join(slots[:3])
+            doc_id = str(d.get("doctor_id") or d["_id"])
+            avail = get_doctor_availability(doc_id, target_date)
+            raw_slots = [
+                s["start"] for s in (avail.get("slots") or []) if s.get("available")
+            ]
+            if raw_slots:
+                readable_slots = []
+                for iso_s in raw_slots[:3]:
+                    try:
+                        dt_local = datetime.fromisoformat(iso_s).astimezone(INDIA_TZ)
+                        readable_slots.append(dt_local.strftime("%I:%M %p").lstrip("0"))
+                    except Exception:
+                        readable_slots.append(iso_s)
+                sample_slots = ", ".join(readable_slots)
                 summaries.append(f"{d.get('name')} at {sample_slots}")
 
         date_spoken = target_date.strftime("%B %d")
@@ -845,7 +912,24 @@ def detect_crud_sub_intent(transcript: str) -> Optional[str]:
         return "booking"
     if any(w in text for w in ("available", "availability", "slot", "उपलब्ध", "स्लॉट", "ಲಭ್ಯ", "ಸ್ಲಾಟ್")):
         return "availability"
-    if any(w in text for w in ("my appointment", "check my", "appointment status")):
+    if any(
+        w in text
+        for w in (
+            "my appointment",
+            "what appointment",
+            "which appointment",
+            "show appointment",
+            "do i have",
+            "check my",
+            "appointment status",
+            "which doctor",
+            "what doctor",
+            "list doctor",
+            "who are the doctor",
+            "doctors do you have",
+            "doctors for",
+        )
+    ):
         return "read"
     return None
 
@@ -861,6 +945,8 @@ async def run_crud_agent_turn(
     history: Optional[list[dict[str, str]]] = None,
     facts: Optional[list[str]] = None,
     intent_hint: Optional[str] = None,
+    language: str = "en-IN",
+    language_name: str = "",
     max_iterations: int = 4,
 ) -> str:
     """Run one natural-language CRUD turn using Groq GPT-OSS-120B with bound tools."""
@@ -874,6 +960,26 @@ async def run_crud_agent_turn(
             return "No problem, I have not made any changes. How else can I help you?"
         if kind == "affirmative":
             confirm_granted = True
+            # Deterministic cancellation execution (prevents LLM hallucination)
+            if pending.get("action") == "cancel_appointment" and user_id and pending.get("appointment_id"):
+                try:
+                    await asyncio.to_thread(
+                        cancel_appointment_record,
+                        appointment_id=str(pending["appointment_id"]),
+                        user_id=str(user_id),
+                        role=user_role,
+                    )
+                    await clear_pending_action(conversation_id)
+                    doc_name = pending.get("doctor_name") or "your doctor"
+                    date_s = pending.get("date") or ""
+                    time_s = pending.get("time") or ""
+                    when = f" on {date_s} at {time_s}" if (date_s and time_s) else ""
+                    return f"Your appointment with {doc_name}{when} has been cancelled."
+                except HTTPException as exc:
+                    await clear_pending_action(conversation_id)
+                    return str(exc.detail)
+                except Exception as exc:
+                    logger.warning("Deterministic cancel failed: %r", exc)
 
     all_tools = build_hospital_crud_tools(
         user_id=user_id,
@@ -888,6 +994,14 @@ async def run_crud_agent_turn(
     tool_map = {t.name: t for t in tools}
 
     system_prompt = _CRUD_SYSTEM_PROMPT
+    if language and language != "en-IN":
+        lang_label = language_name or (
+            "Hindi" if language == "hi-IN" else ("Kannada" if language == "kn-IN" else language)
+        )
+        system_prompt += (
+            f"\n- IMPORTANT: Reply strictly in {lang_label} ({language}) using native script. "
+            "Do NOT reply in English."
+        )
 
     # Collapse 2 LLM calls into 0-1 calls by pre-fetching compact context for the routed intent.
     if not pending and intent_hint in ("cancel", "reschedule") and user_id:
@@ -897,32 +1011,67 @@ async def run_crud_agent_turn(
             if intent_hint == "cancel" and not appts:
                 return "You don't have any upcoming scheduled appointments to cancel. How else can I help you?"
             if appts:
-                compact_appts = [
-                    {
-                        "appointment_id": str(a.get("id") or a.get("_id") or ""),
-                        "doctor_name": a.get("doctor_name"),
-                        "date": a.get("appointment_date"),
-                        "time": a.get("appointment_time"),
-                    }
-                    for a in appts[:5]
-                ]
-                system_prompt += f"\n\nCALLER'S SCHEDULED APPOINTMENTS:\n{json.dumps(compact_appts)}"
+                docs_map = await asyncio.to_thread(_get_doctors_name_map)
+                compact_appts = [_format_appointment_for_llm(a, docs_map) for a in appts[:5]]
+
+                # Deterministic cancel confirmation: save pending_action so Turn 2 executes real DB cancellation
+                if intent_hint == "cancel" and conversation_id:
+                    lower_t = (transcript or "").lower()
+                    target = None
+                    for c_apt in compact_appts:
+                        dname = (c_apt.get("doctor_name") or "").lower()
+                        no_dr = dname.replace("dr.", "").strip()
+                        if dname and (dname in lower_t or (no_dr and no_dr in lower_t)):
+                            target = c_apt
+                            break
+                    if target is None and len(compact_appts) == 1:
+                        target = compact_appts[0]
+                    if target is not None:
+                        await save_pending_action(
+                            conversation_id,
+                            {
+                                "action": "cancel_appointment",
+                                "appointment_id": target["appointment_id"],
+                                "doctor_name": target["doctor_name"],
+                                "date": target["date"],
+                                "time": target["time"],
+                            },
+                        )
+                        return (
+                            f"Let me confirm: cancel your appointment with {target['doctor_name']} "
+                            f"on {target['date']} at {target['time']}. Is that correct?"
+                        )
+
+                system_prompt += f"\n\nCALLER'S SCHEDULED APPOINTMENTS (IST):\n{json.dumps(compact_appts)}"
         except Exception:
             pass
         finally:
             add_metric("mongo_ms", (_time.perf_counter() - t_pre0) * 1000.0)
-    elif not pending and intent_hint == "booking":
+    elif not pending and intent_hint in ("booking", "read"):
         t_pre0 = _time.perf_counter()
         try:
             db = get_db()
             if db is not None:
-                docs = list(db["doctors"].find({"available": True}, {"name": 1, "specialization": 1}).limit(8))
+                docs = list(
+                    db["doctors"]
+                    .find({"available": True}, {"doctor_id": 1, "name": 1, "specialization": 1})
+                    .limit(12)
+                )
                 if docs:
                     compact_docs = [
-                        {"doctor_id": str(d["_id"]), "name": d.get("name"), "specialization": d.get("specialization")}
+                        {
+                            "doctor_id": str(d.get("doctor_id") or d["_id"]),
+                            "name": d.get("name"),
+                            "specialization": d.get("specialization"),
+                        }
                         for d in docs
                     ]
                     system_prompt += f"\n\nAVAILABLE DOCTORS:\n{json.dumps(compact_docs)}"
+            if intent_hint == "read" and user_id:
+                appts = await asyncio.to_thread(get_scheduled_appointments, str(user_id))
+                docs_map = await asyncio.to_thread(_get_doctors_name_map)
+                compact_appts = [_format_appointment_for_llm(a, docs_map) for a in (appts or [])[:5]]
+                system_prompt += f"\n\nCALLER'S SCHEDULED APPOINTMENTS (IST):\n{json.dumps(compact_appts)}"
         except Exception:
             pass
         finally:

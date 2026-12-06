@@ -5,25 +5,16 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { startPcmStream } from "./micPcmStream";
 
-const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
+const VOICE_WS_URL =
+  process.env.NEXT_PUBLIC_VOICE_WS_URL ||
+  "wss://ai-voice-receptionist-wsb5.onrender.com/api/voice";
 
 /*
- * Follow the page's hostname so the socket works on
- * localhost AND when the app is opened via LAN IP.
- * Falls back to localhost during SSR.
+ * Uses NEXT_PUBLIC_VOICE_WS_URL when configured, otherwise defaults to the
+ * deployed Render backend WebSocket endpoint.
  */
 function getVoiceWsUrl() {
-  if (VOICE_WS_URL) {
-    return VOICE_WS_URL;
-  }
-
-  if (typeof window !== "undefined") {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-
-    return `${protocol}//${window.location.hostname}:8000/api/voice`;
-  }
-
-  return "ws://localhost:8000/api/voice";
+  return VOICE_WS_URL;
 }
 
 // Languages the assistant can both understand (Sarvam STT)

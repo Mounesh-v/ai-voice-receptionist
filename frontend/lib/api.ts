@@ -7,6 +7,8 @@
  *   (typed, throws on non-2xx responses).
  */
 
+const DEFAULT_API_BASE_URL = "https://ai-voice-receptionist-wsb5.onrender.com";
+
 export function getApiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
 
@@ -14,12 +16,7 @@ export function getApiBaseUrl() {
     return configured.replace(/\/+$/, "");
   }
 
-  if (typeof window !== "undefined") {
-    const { protocol, hostname } = window.location;
-    return `${protocol}//${hostname}:8000`;
-  }
-
-  return "http://localhost:8000";
+  return DEFAULT_API_BASE_URL;
 }
 
 export const API_BASE = getApiBaseUrl();

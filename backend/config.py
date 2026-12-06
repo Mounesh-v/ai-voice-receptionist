@@ -22,11 +22,11 @@ GROQ_RETRY_AFTER_SHORT_MAX_S = float(os.getenv("GROQ_RETRY_AFTER_SHORT_MAX_S", "
 VOICE_TURN_TIMEOUT_SECONDS = float(os.getenv("VOICE_TURN_TIMEOUT_SECONDS", "9.0"))
 
 # MongoDB Database Configuration
-MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+MONGO_URI = os.getenv("MONGO_URI", "")
 MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "ai_voice_receptionist")
 
 # Redis Session Configuration
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+REDIS_URL = os.getenv("REDIS_URL", "")
 SESSION_TTL = int(os.getenv("SESSION_TTL", "3600"))  # Expiration in seconds (default 1 hour)
 SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "session_id")
 SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "False").lower() in ("true", "1", "yes")
@@ -36,7 +36,7 @@ SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "lax")
 GEMINI_API_KEY= os.getenv("GEMINI_API_KEY","")
 
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").strip()
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip()
 QDRANT_COLLECTION_NAME = os.getenv(
     "QDRANT_COLLECTION_NAME",

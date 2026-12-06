@@ -24,3 +24,5 @@ Thumbs.db
 
 .agents/
 .vscode/
+RENDER_VERCEL_DEPLOYMENT.md
+DEPLOYEMENT_GUIDE.MD

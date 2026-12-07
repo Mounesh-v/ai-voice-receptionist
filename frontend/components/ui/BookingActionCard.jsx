@@ -61,7 +61,7 @@ const STAGE_HEADINGS = {
   doctor: "Select a doctor",
   appointment: "Select your appointment",
   date: "Choose your preferred date",
-  time: "Pick an available time slot",
+  time: "Pick an available 30-min time slot",
   confirm: "Confirm your details",
 };
 

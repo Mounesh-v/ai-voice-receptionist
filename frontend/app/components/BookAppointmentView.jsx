@@ -20,15 +20,22 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
     "Neurology",
   ];
 
+  const getTodayIstIso = () => {
+    const now = new Date();
+    const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60 * 1000);
+    const y = ist.getFullYear();
+    const m = String(ist.getMonth() + 1).padStart(2, "0");
+    const d = String(ist.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
+  const todayIst = getTodayIstIso();
+
   const [selectedDept, setSelectedDept] = useState("General Physician");
   const [allDoctors, setAllDoctors] = useState([]);
   const [filteredDoctors, setFilteredDoctors] = useState([]);
   const [selectedDoctorId, setSelectedDoctorId] = useState("");
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const today = new Date();
-    // Default to tomorrow or today
-    return today.toISOString().split("T")[0];
-  });
+  const [selectedDate, setSelectedDate] = useState(() => getTodayIstIso());
 
   const [availableSlots, setAvailableSlots] = useState([]);
   const [selectedSlotTime, setSelectedSlotTime] = useState("");
@@ -88,10 +95,14 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
 
         if (res.ok) {
           const data = await res.json();
-          const slots = data?.slots || [];
+          const nowMs = Date.now();
+          // Keep only upcoming future 30-minute slots
+          const slots = (data?.slots || []).filter(
+            (s) => new Date(s.start).getTime() > nowMs
+          );
           setAvailableSlots(slots);
 
-          // Select first available slot
+          // Select first available future slot
           const firstAvailable = slots.find((s) => s.available);
           if (firstAvailable) {
             setSelectedSlotTime(firstAvailable.start);
@@ -112,24 +123,31 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
     function generateFallbackSlots() {
       const times = [
         "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
-        "14:00", "14:30", "15:00", "15:30", "16:00", "16:30"
+        "12:00", "12:30", "13:00", "13:30", "14:00", "14:30",
+        "15:00", "15:30", "16:00", "16:30",
       ];
-      const fallback = times.map((t) => {
-        const startIso = `${selectedDate}T${t}:00+05:30`;
-        return { start: startIso, available: true };
-      });
+      const nowMs = Date.now();
+      const fallback = times
+        .map((t) => {
+          const startIso = `${selectedDate}T${t}:00+05:30`;
+          return { start: startIso, available: true };
+        })
+        .filter((s) => new Date(s.start).getTime() > nowMs);
       setAvailableSlots(fallback);
-      setSelectedSlotTime(fallback[2]?.start || fallback[0]?.start);
+      setSelectedSlotTime(fallback[0]?.start || "");
     }
 
     fetchAvailability();
   }, [selectedDoctorId, selectedDate]);
 
-  // Format ISO start time to readable display "10:00 AM"
+  // Format ISO start time to readable 30-min slot label "12:00 PM – 12:30 PM"
   const formatSlotLabel = (isoString) => {
     try {
-      const d = new Date(isoString);
-      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const start = new Date(isoString);
+      const end = new Date(start.getTime() + 30 * 60 * 1000);
+      const s = start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const e = end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return `${s} – ${e}`;
     } catch {
       return isoString;
     }
@@ -267,7 +285,7 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
               <input
                 type="date"
                 value={selectedDate}
-                min={new Date().toISOString().split("T")[0]}
+                min={todayIst}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-sm tabular-nums text-foreground transition-colors focus:border-accent focus:bg-card focus:outline-none"
               />
@@ -290,7 +308,7 @@ export default function BookAppointmentView({ user, onBookingSuccess }) {
             <div>
               <div className="flex items-center justify-between">
                 <span className="block text-xs font-medium text-text">
-                  Available time slots
+                  Available 30-min time slots
                 </span>
                 {loadingSlots && (
                   <span className="flex items-center gap-1.5 text-xs text-accent">

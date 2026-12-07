@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Calendar,
   Clock,
@@ -52,12 +52,86 @@ export default function MyAppointmentsView({
     },
     { scope: tableRef, dependencies: [highlightedAppointmentId, appointments.length] },
   );
+  const getTodayIstIso = () => {
+    const now = new Date();
+    const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60 * 1000);
+    const y = ist.getFullYear();
+    const m = String(ist.getMonth() + 1).padStart(2, "0");
+    const d = String(ist.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+  const todayIst = getTodayIstIso();
+
   const [activeTab, setActiveTab] = useState("upcoming"); // "upcoming" | "history"
   const [rescheduleApt, setRescheduleApt] = useState(null);
-  const [newDate, setNewDate] = useState(() => new Date().toISOString().split("T")[0]);
-  const [newTime, setNewTime] = useState("10:00");
+  const [newDate, setNewDate] = useState(() => getTodayIstIso());
+  const [newSlotStart, setNewSlotStart] = useState("");
+  const [rescheduleSlots, setRescheduleSlots] = useState([]);
+  const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState(null);
+
+  const format30MinRange = (isoString) => {
+    try {
+      const start = new Date(isoString);
+      const end = new Date(start.getTime() + 30 * 60 * 1000);
+      const s = start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const e = end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return `${s} – ${e}`;
+    } catch {
+      return isoString;
+    }
+  };
+
+  useEffect(() => {
+    if (!rescheduleApt || !newDate) return;
+    let cancelled = false;
+
+    async function loadSlots() {
+      setLoadingRescheduleSlots(true);
+      try {
+        const docId = rescheduleApt.doctor_id || "";
+        const res = await apiRequest(
+          `/api/appointments/availability?doctor_id=${encodeURIComponent(
+            docId
+          )}&appointment_date=${newDate}&timezone_offset=%2B05:30`
+        );
+        const nowMs = Date.now();
+        let futureAvail = [];
+        if (res.ok) {
+          const data = await res.json();
+          futureAvail = (data?.slots || []).filter(
+            (s) => s.available && new Date(s.start).getTime() > nowMs
+          );
+        } else {
+          const all30 = [
+            "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
+            "12:00", "12:30", "13:00", "13:30", "14:00", "14:30",
+            "15:00", "15:30", "16:00", "16:30",
+          ];
+          futureAvail = all30
+            .map((t) => ({ start: `${newDate}T${t}:00+05:30`, available: true }))
+            .filter((s) => new Date(s.start).getTime() > nowMs);
+        }
+        if (!cancelled) {
+          setRescheduleSlots(futureAvail);
+          setNewSlotStart(futureAvail[0]?.start || "");
+        }
+      } catch {
+        if (!cancelled) {
+          setRescheduleSlots([]);
+          setNewSlotStart("");
+        }
+      } finally {
+        if (!cancelled) setLoadingRescheduleSlots(false);
+      }
+    }
+
+    loadSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [rescheduleApt, newDate]);
 
   if (isLoading && appointments.length === 0) {
     return <TableSkeleton rows={5} showAvatar={true} />;
@@ -129,13 +203,20 @@ export default function MyAppointmentsView({
 
   const handleRescheduleSubmit = async (e) => {
     e.preventDefault();
-    if (!rescheduleApt) return;
+    if (!rescheduleApt || !newSlotStart) return;
+
+    const combinedStart = new Date(newSlotStart);
+    if (combinedStart.getTime() <= Date.now()) {
+      const msg = "Selected time slot has already passed. Please choose an upcoming 30-minute slot.";
+      setActionFeedback({ type: "error", text: msg });
+      toast.error(msg, { id: "reschedule-apt-error" });
+      return;
+    }
 
     setActionLoading(true);
     setActionFeedback(null);
 
     try {
-      const combinedStart = new Date(`${newDate}T${newTime}:00+05:30`);
       const res = await apiRequest(`/api/appointments/${rescheduleApt.appointment_id}/reschedule`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -151,7 +232,7 @@ export default function MyAppointmentsView({
         type: "success",
         text: "Appointment rescheduled successfully!",
       });
-      toast.success(`Appointment rescheduled to ${newDate} at ${newTime}`, {
+      toast.success(`Appointment rescheduled to ${newDate} (${format30MinRange(newSlotStart)})`, {
         id: `reschedule-apt-${rescheduleApt.appointment_id}`,
       });
       setRescheduleApt(null);
@@ -343,31 +424,36 @@ export default function MyAppointmentsView({
                 <input
                   type="date"
                   value={newDate}
-                  min={new Date().toISOString().split("T")[0]}
+                  min={todayIst}
                   onChange={(e) => setNewDate(e.target.value)}
                   className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-xs tabular-nums text-foreground focus:border-accent focus:outline-none"
                 />
               </label>
 
               <label className="block">
-                <span className="block text-xs font-medium text-text">New time</span>
-                <select
-                  value={newTime}
-                  onChange={(e) => setNewTime(e.target.value)}
-                  className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-xs tabular-nums text-foreground focus:border-accent focus:outline-none"
-                >
-                  <option value="09:00">09:00 AM</option>
-                  <option value="09:30">09:30 AM</option>
-                  <option value="10:00">10:00 AM</option>
-                  <option value="10:30">10:30 AM</option>
-                  <option value="11:00">11:00 AM</option>
-                  <option value="11:30">11:30 AM</option>
-                  <option value="14:00">02:00 PM</option>
-                  <option value="14:30">02:30 PM</option>
-                  <option value="15:00">03:00 PM</option>
-                  <option value="15:30">03:30 PM</option>
-                  <option value="16:00">04:00 PM</option>
-                </select>
+                <span className="block text-xs font-medium text-text">New 30-min time slot</span>
+                {loadingRescheduleSlots ? (
+                  <div className="mt-1.5 flex h-10 items-center gap-2 rounded-lg border border-border bg-background px-3.5 text-xs text-muted">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>Checking available slots…</span>
+                  </div>
+                ) : rescheduleSlots.length > 0 ? (
+                  <select
+                    value={newSlotStart}
+                    onChange={(e) => setNewSlotStart(e.target.value)}
+                    className="mt-1.5 h-10 w-full rounded-lg border border-border bg-background px-3.5 font-mono text-xs tabular-nums text-foreground focus:border-accent focus:outline-none"
+                  >
+                    {rescheduleSlots.map((slot) => (
+                      <option key={slot.start} value={slot.start}>
+                        {format30MinRange(slot.start)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="mt-1.5 rounded-lg border border-dashed border-border bg-background px-3.5 py-2.5 text-xs text-muted">
+                    No upcoming 30-minute slots left on this date. Please choose another date.
+                  </div>
+                )}
               </label>
 
               <div className="mt-6 flex justify-end gap-2.5">
@@ -380,7 +466,7 @@ export default function MyAppointmentsView({
                 </button>
                 <button
                   type="submit"
-                  disabled={actionLoading}
+                  disabled={actionLoading || loadingRescheduleSlots || !newSlotStart}
                   className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-xs font-medium text-white transition-colors hover:bg-[#09565e] disabled:opacity-50"
                 >
                   {actionLoading ? (

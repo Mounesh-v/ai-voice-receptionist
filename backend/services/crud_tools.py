@@ -538,6 +538,22 @@ def build_hospital_crud_tools(
         if auth_err := _require_auth():
             return json.dumps(auth_err)
 
+        # Reject past dates/times and non-30-min boundaries BEFORE asking for confirmation.
+        try:
+            check_dt = parse_local_datetime(appointment_date, appointment_time)
+            if check_dt.minute not in (0, 30) or check_dt.second != 0:
+                return json.dumps({
+                    "status": "error",
+                    "message": "Appointments must start on a 30-minute boundary (:00 or :30).",
+                })
+            if check_dt <= datetime.now(INDIA_TZ):
+                return json.dumps({
+                    "status": "error",
+                    "message": "That time has already passed. Please choose an upcoming 30-minute time slot.",
+                })
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
+
         if not (confirmed and confirm_granted):
             action_data = {
                 "action": "book_appointment",
@@ -616,6 +632,22 @@ def build_hospital_crud_tools(
         """Reschedule an existing appointment owned by the authenticated user."""
         if auth_err := _require_auth():
             return json.dumps(auth_err)
+
+        # Reject past dates/times and non-30-min boundaries BEFORE asking for confirmation.
+        try:
+            check_dt = parse_local_datetime(new_date, new_time)
+            if check_dt.minute not in (0, 30) or check_dt.second != 0:
+                return json.dumps({
+                    "status": "error",
+                    "message": "Appointments must start on a 30-minute boundary (:00 or :30).",
+                })
+            if check_dt <= datetime.now(INDIA_TZ):
+                return json.dumps({
+                    "status": "error",
+                    "message": "That time has already passed. Please choose an upcoming 30-minute time slot.",
+                })
+        except HTTPException as exc:
+            return json.dumps({"status": "error", "message": exc.detail})
 
         if not (confirmed and confirm_granted):
             action_data = {

@@ -146,6 +146,21 @@ _TEMPLATES: dict[str, dict[str, str]] = {
         "hi-IN": "वह समय अभी बुक हो गया। मैंने उपलब्ध समय अपडेट कर दिए हैं और {next_time} चुना है।",
         "kn-IN": "ಆ ಸಮಯ ಈಗಷ್ಟೇ ಬುಕ್ ಆಗಿದೆ. ಲಭ್ಯವಿರುವ ಸಮಯಗಳನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ ಮತ್ತು {next_time} ಆಯ್ಕೆ ಮಾಡಲಾಗಿದೆ.",
     },
+    "past_time": {
+        "en-IN": "{time} on {date} has already passed and cannot be booked. Please pick an upcoming 30-minute slot below.",
+        "hi-IN": "{date} को {time} का समय बीत चुका है, इसलिए यह बुक नहीं हो सकता। कृपया नीचे से आगामी 30-मिनट का स्लॉट चुनें।",
+        "kn-IN": "{date} ರಂದು {time} ಸಮಯ ಈಗಾಗಲೇ ಕಳೆದಿದೆ, ಅದನ್ನು ಬುಕ್ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಮುಂಬರುವ 30 ನಿಮಿಷಗಳ ಸ್ಲಾಟ್ ಆರಿಸಿ.",
+    },
+    "invalid_slot_interval": {
+        "en-IN": "Appointments are scheduled in 30-minute slots (on :00 or :30). Please pick one of the available slots below.",
+        "hi-IN": "अपॉइंटमेंट 30-मिनट के स्लॉट (:00 या :30) में बुक होते हैं। कृपया नीचे उपलब्ध स्लॉट चुनें।",
+        "kn-IN": "ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳನ್ನು 30 ನಿಮಿಷಗಳ ಸ್ಲಾಟ್‌ಗಳಲ್ಲಿ (:00 ಅಥವಾ :30) ನಿಗದಿಪಡಿಸಲಾಗುತ್ತದೆ. ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಲಭ್ಯವಿರುವ ಸ್ಲಾಟ್ ಆರಿಸಿ.",
+    },
+    "past_date": {
+        "en-IN": "I can't book appointments for past dates, so here are the next available dates.",
+        "hi-IN": "बीती तारीखों के लिए अपॉइंटमेंट बुक नहीं हो सकता, यहाँ अगली उपलब्ध तारीखें हैं।",
+        "kn-IN": "ಕಳೆದ ದಿನಾಂಕಗಳಿಗೆ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ, ಮುಂದಿನ ಲಭ್ಯವಿರುವ ದಿನಾಂಕಗಳು ಇಲ್ಲಿವೆ.",
+    },
     "resume_line": {
         "en-IN": "Back to your booking: {summary}. Would you like to continue or change it?",
         "hi-IN": "आपकी बुकिंग पर वापस: {summary}। क्या आप इसे आगे बढ़ाना या बदलना चाहेंगे?",
@@ -333,6 +348,58 @@ def _format_time_12h(hhmm: str) -> str:
         return hhmm
 
 
+def _format_slot_range_12h(hhmm: str, duration_min: int = 30) -> str:
+    """Format a 30-min slot range like '12:00 – 12:30 PM' or '11:30 AM – 12:00 PM'."""
+    try:
+        hh, mm = [int(x) for x in hhmm.split(":")]
+        start_dt = datetime(2000, 1, 1, hh, mm)
+        end_dt = start_dt + timedelta(minutes=duration_min)
+        s_suf = "AM" if start_dt.hour < 12 else "PM"
+        e_suf = "AM" if end_dt.hour < 12 else "PM"
+        sh = start_dt.hour % 12 or 12
+        eh = end_dt.hour % 12 or 12
+        if s_suf == e_suf:
+            return f"{sh}:{start_dt.minute:02d} – {eh}:{end_dt.minute:02d} {e_suf}"
+        return f"{sh}:{start_dt.minute:02d} {s_suf} – {eh}:{end_dt.minute:02d} {e_suf}"
+    except Exception:
+        return "30 min"
+
+
+def _validate_slot_request(
+    iso_date: str | None,
+    hhmm: str | None,
+    now_ist: datetime | None = None,
+) -> tuple[bool, Optional[str]]:
+    """Validate requested date/time against 30-min boundaries and current IST time.
+
+    Returns ``(True, None)`` when valid, or ``(False, reason_key)`` where
+    ``reason_key`` is one of ``"past_date"``, ``"past_time"``, ``"invalid_slot_interval"``.
+    """
+    now_dt = now_ist or datetime.now(INDIA_TZ)
+    target_d: Optional[date] = None
+    if iso_date:
+        try:
+            target_d = date.fromisoformat(iso_date)
+        except ValueError:
+            return (False, "past_date")
+        if target_d < now_dt.date():
+            return (False, "past_date")
+
+    if hhmm:
+        try:
+            hh, mm = [int(x) for x in hhmm.split(":")]
+        except Exception:
+            return (False, "invalid_slot_interval")
+        if mm not in (0, 30):
+            return (False, "invalid_slot_interval")
+        check_date = target_d or now_dt.date()
+        slot_dt = datetime(check_date.year, check_date.month, check_date.day, hh, mm, tzinfo=INDIA_TZ)
+        if slot_dt <= now_dt:
+            return (False, "past_time")
+
+    return (True, None)
+
+
 def _format_date_spoken(iso_date: str) -> str:
     try:
         d = date.fromisoformat(iso_date)
@@ -342,12 +409,16 @@ def _format_date_spoken(iso_date: str) -> str:
 
 
 def _extract_hhmm_slots(avail: dict[str, Any]) -> list[str]:
+    now_ist = datetime.now(INDIA_TZ)
     out: list[str] = []
     for s in avail.get("slots") or []:
         if not s.get("available"):
             continue
         try:
             dt = datetime.fromisoformat(s["start"]).astimezone(INDIA_TZ)
+            # Never show past slots or off-boundary slots in the popup.
+            if dt <= now_ist or dt.minute not in (0, 30):
+                continue
             out.append(dt.strftime("%H:%M"))
         except Exception:
             continue
@@ -619,6 +690,7 @@ async def _build_time_step(
     language: str,
     *,
     taken_notice: bool = False,
+    custom_notice: str = "",
 ) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
     doc_id = state.get("doctor_id") or ""
     doc_name = state.get("doctor_name") or "the doctor"
@@ -626,16 +698,21 @@ async def _build_time_step(
     target_date = date.fromisoformat(iso_date)
 
     av = await asyncio.to_thread(get_doctor_availability, doc_id, target_date)
-    hhmms = _extract_hhmm_slots(av)[:8]
+    hhmms = _extract_hhmm_slots(av)[:16]
     if not hhmms:
-        # No slots left on this date -> fall back to date selection
-        return await _build_date_step(state, language)
+        # No upcoming 30-min slots left on this date -> fall back to next available dates
+        state.pop("date", None)
+        state.pop("time", None)
+        prompt_text, state, ev = await _build_date_step(state, language)
+        if custom_notice:
+            prompt_text = f"{custom_notice} {prompt_text}"
+        return (prompt_text, state, ev)
 
     options = [
         {
             "id": f"time_{i}",
             "label": _format_time_12h(t),
-            "sublabel": _format_date_spoken(iso_date),
+            "sublabel": _format_slot_range_12h(t, 30),
             "value": t,
             "kind": "time",
         }
@@ -643,7 +720,9 @@ async def _build_time_step(
     ]
     sel_opt = options[0]
     sugg_id = uuid.uuid4().hex[:10]
-    if taken_notice:
+    if custom_notice:
+        prompt_text = custom_notice
+    elif taken_notice:
         prompt_text = _tpl("slot_taken", language, next_time=sel_opt["label"])
     else:
         prompt_text = _tpl(
@@ -685,10 +764,25 @@ async def _build_confirm_step(
     iso_date = state.get("date") or ""
     hhmm = state.get("time") or ""
 
-    # Verify slot is still free before presenting confirm (booking & reschedule only)
+    # Verify slot is valid (30-min, in the future) and still free before presenting confirm
     if mode != "cancel":
+        ok_slot, reason_key = _validate_slot_request(iso_date, hhmm)
+        if not ok_slot:
+            state.pop("time", None)
+            if reason_key == "past_date":
+                state.pop("date", None)
+                prompt_text, state, ev = await _build_date_step(state, language)
+                return (f"{_tpl('past_date', language)} {prompt_text}", state, ev)
+            notice = (
+                _tpl("past_time", language, time=_format_time_12h(hhmm), date=_format_date_spoken(iso_date))
+                if reason_key == "past_time"
+                else _tpl("invalid_slot_interval", language)
+            )
+            return await _build_time_step(state, language, custom_notice=notice)
+
         av = await asyncio.to_thread(get_doctor_availability, doc_id, date.fromisoformat(iso_date))
         if hhmm not in _extract_hhmm_slots(av):
+            state.pop("time", None)
             return await _build_time_step(state, language, taken_notice=True)
 
     if mode == "cancel":
@@ -942,13 +1036,33 @@ async def handle_booking_suggestion_turn(
         if _PAST_DATE_WORD_RE.search(cleaned):
             past_date_notice = "I can't book appointments for past dates, so here are the next available options. "
             parsed_dt["date"] = None
+            parsed_dt["time"] = None
         elif parsed_dt.get("date"):
             try:
                 if date.fromisoformat(parsed_dt["date"]) < now_ist.date():
                     past_date_notice = "I can't book appointments for past dates, so here are the next available options. "
                     parsed_dt["date"] = None
+                    parsed_dt["time"] = None
             except ValueError:
                 parsed_dt["date"] = None
+
+        if parsed_dt.get("time"):
+            check_d = parsed_dt.get("date") or now_ist.date().isoformat()
+            ok_slot, reason_key = _validate_slot_request(check_d, parsed_dt["time"], now_ist=now_ist)
+            if not ok_slot:
+                if reason_key == "past_time":
+                    past_date_notice = (
+                        _tpl(
+                            "past_time",
+                            language,
+                            time=_format_time_12h(parsed_dt["time"]),
+                            date=_format_date_spoken(check_d),
+                        )
+                        + " "
+                    )
+                elif reason_key == "invalid_slot_interval":
+                    past_date_notice = _tpl("invalid_slot_interval", language) + " "
+                parsed_dt["time"] = None
 
         mode = "cancel" if is_cancel_intent else ("reschedule" if is_resched else "book")
         state = {"mode": mode, "initial_utterance": cleaned[:300]}
@@ -1234,12 +1348,35 @@ async def handle_booking_suggestion_turn(
         return {"response": prompt_text, "events": [ev] if ev else []}
 
     if stage == "date":
+        now_ist = datetime.now(INDIA_TZ)
+        date_stage_notice = ""
         if chosen_opt is None:
-            parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+            if _PAST_DATE_WORD_RE.search(cleaned):
+                ev = rebuild_suggestions_event(state)
+                return {"response": _tpl("past_date", language), "events": [ev] if ev else []}
+            parsed_dt = parse_spoken_datetime(cleaned, now=now_ist)
             if parsed_dt.get("date"):
+                ok_d, _ = _validate_slot_request(parsed_dt["date"], None, now_ist=now_ist)
+                if not ok_d:
+                    ev = rebuild_suggestions_event(state)
+                    return {"response": _tpl("past_date", language), "events": [ev] if ev else []}
                 state["date"] = parsed_dt["date"]
                 if parsed_dt.get("time"):
-                    state["time"] = parsed_dt["time"]
+                    ok_t, reason_t = _validate_slot_request(parsed_dt["date"], parsed_dt["time"], now_ist=now_ist)
+                    if ok_t:
+                        state["time"] = parsed_dt["time"]
+                    else:
+                        state.pop("time", None)
+                        date_stage_notice = (
+                            _tpl(
+                                "past_time",
+                                language,
+                                time=_format_time_12h(parsed_dt["time"]),
+                                date=_format_date_spoken(parsed_dt["date"]),
+                            )
+                            if reason_t == "past_time"
+                            else _tpl("invalid_slot_interval", language)
+                        )
             elif classify_confirmation(cleaned) == "affirmative" and state.get("selected_id"):
                 chosen_opt = next((o for o in offered if o["id"] == state["selected_id"]), offered[0])
             else:
@@ -1257,7 +1394,7 @@ async def handle_booking_suggestion_turn(
                 )
             else:
                 prompt_text, state, ev = await asyncio.wait_for(
-                    _build_time_step(state, language),
+                    _build_time_step(state, language, custom_notice=date_stage_notice),
                     timeout=SUGGESTION_BUILD_TIMEOUT_S,
                 )
         except Exception:
@@ -1267,9 +1404,29 @@ async def handle_booking_suggestion_turn(
         return {"response": prompt_text, "events": [ev] if ev else []}
 
     if stage == "time":
+        now_ist = datetime.now(INDIA_TZ)
         if chosen_opt is None:
-            parsed_dt = parse_spoken_datetime(cleaned, now=datetime.now(INDIA_TZ))
+            parsed_dt = parse_spoken_datetime(cleaned, now=now_ist)
             if parsed_dt.get("time"):
+                check_d = state.get("date") or now_ist.date().isoformat()
+                ok_t, reason_t = _validate_slot_request(check_d, parsed_dt["time"], now_ist=now_ist)
+                if not ok_t:
+                    notice = (
+                        _tpl(
+                            "past_time",
+                            language,
+                            time=_format_time_12h(parsed_dt["time"]),
+                            date=_format_date_spoken(check_d),
+                        )
+                        if reason_t == "past_time"
+                        else _tpl("invalid_slot_interval", language)
+                    )
+                    prompt_text, state, ev = await asyncio.wait_for(
+                        _build_time_step(state, language, custom_notice=notice),
+                        timeout=SUGGESTION_BUILD_TIMEOUT_S,
+                    )
+                    await save_booking_state(conversation_id, state)
+                    return {"response": prompt_text, "events": [ev] if ev else []}
                 state["time"] = parsed_dt["time"]
             elif classify_confirmation(cleaned) == "affirmative" and state.get("selected_id"):
                 chosen_opt = next((o for o in offered if o["id"] == state["selected_id"]), offered[0])

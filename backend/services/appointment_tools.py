@@ -146,6 +146,8 @@ def get_doctor_availability(
     slots = [
         {
             "start": start.isoformat(),
+            "end": (start + timedelta(minutes=30)).isoformat(),
+            "duration_minutes": 30,
             "available": f"{doctor_id}:{start.isoformat()}" not in reserved_ids,
         }
         for start in candidate_starts

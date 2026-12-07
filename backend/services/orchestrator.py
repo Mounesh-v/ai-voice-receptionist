@@ -495,8 +495,9 @@ _PERSONAL_RECALL_RE = re.compile(
 )
 
 _FAST_APPOINTMENT_PATTERNS = (
-    re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
-    re.compile(r"\b(book|schedule)\b.*\b(with\s+)?(dr\.?|doctor)\b", re.I),
+    re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot|appoint\w*)\b", re.I),
+    re.compile(r"\b(book|schedule)\b.*\b(with\s+)?(dr\.?|doct\w*)\b", re.I),
+    re.compile(r"\b(book|schedule)\b", re.I),
     re.compile(r"\b(appointment|slot|booking)\b.*\b(book|schedule|karna|karwana|chahiye|lena|fix)\b", re.I),
     # Reschedule & cancel card popup flows
     re.compile(r"\b(reschedule|postpone)\b", re.I),

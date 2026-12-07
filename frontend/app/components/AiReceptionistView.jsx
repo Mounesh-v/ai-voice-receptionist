@@ -19,6 +19,7 @@ import { startPcmStream } from "@/app/components/micPcmStream";
 import { VAD_CONFIG } from "@/app/components/vadConfig";
 import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
 import { toast } from "sonner";
+import { BookingActionCard } from "@/components/ui/BookingActionCard";
 import { BookingConfirmedSummary } from "@/components/ui/BookingConfirmedBadge";
 import { EmergencyEscalationCard } from "@/components/ui/EmergencyEscalationCard";
 
@@ -142,7 +143,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
   // Auto-scroll chat
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, currentTranscript]);
+  }, [messages, currentTranscript, bookingSuggestions]);
 
   // Duration timer
   useEffect(() => {
@@ -807,9 +808,14 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
       if (
         (!Array.isArray(data.ui_events) ||
           !data.ui_events.some((ev) => ev?.type === "booking_confirmed")) &&
-        /appointment.*(?:confirmed|booked|scheduled)/i.test(replyText)
+        /appointment.*(?:confirmed|booked|scheduled|rescheduled|cancelled)/i.test(replyText)
       ) {
-        toast.success("Appointment booked", { id: "voice-booking-confirmed" });
+        const label = /cancelled/i.test(replyText)
+          ? "Appointment cancelled"
+          : /rescheduled/i.test(replyText)
+            ? "Appointment rescheduled"
+            : "Appointment booked";
+        toast.success(label, { id: "voice-booking-confirmed" });
         if (onBookingConfirmed) onBookingConfirmed("");
       }
     } catch (err) {
@@ -850,6 +856,35 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
       transcript: option.label || "",
       selection: selectionPayload,
       userEcho: option.label || "",
+    });
+  }
+
+  function handleDismissSuggestions() {
+    if (!bookingSuggestions) return;
+    setBookingSuggestions(null);
+    setShowOtherInput(false);
+    setOtherText("");
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "text_input", text: "Never mind, cancel that." }));
+      return;
+    }
+    void sendHttpChatTurn({
+      transcript: "Never mind, cancel that.",
+      userEcho: "",
+    });
+  }
+
+  function handleQuickPrompt(promptText) {
+    if (sendingText) return;
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "text_input", text: promptText }));
+      return;
+    }
+    void sendHttpChatTurn({
+      transcript: promptText,
+      userEcho: promptText,
     });
   }
 
@@ -1392,6 +1427,21 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
               </div>
             )}
 
+            {/* Interactive Chat Card Popup for Booking / Reschedule / Cancel */}
+            {bookingSuggestions && bookingSuggestions.options?.length > 0 && (
+              <BookingActionCard
+                suggestions={bookingSuggestions}
+                onSelect={handleSelectSuggestion}
+                onDismiss={handleDismissSuggestions}
+                showOtherInput={showOtherInput}
+                setShowOtherInput={setShowOtherInput}
+                otherText={otherText}
+                setOtherText={setOtherText}
+                otherInputRef={otherInputRef}
+                onOtherSubmit={handleOtherSubmit}
+              />
+            )}
+
             <div ref={chatBottomRef} />
           </div>
 
@@ -1427,81 +1477,34 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
             </div>
           )}
 
-          {/* Selectable Booking Suggestion Chips */}
-          {bookingSuggestions && bookingSuggestions.options?.length > 0 && (
-            <div
-              role="region"
-              aria-label={`Booking options for ${bookingSuggestions.stage}`}
-              className="border-t border-border bg-background px-4 py-3 transition-colors"
-            >
-              <p className="mb-2 text-xs font-medium text-muted">
-                Select {bookingSuggestions.stage} — tap an option or speak it
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {bookingSuggestions.options.map((opt) => {
-                  const isSelected = opt.id === bookingSuggestions.selected_id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSelectSuggestion(opt)}
-                      aria-pressed={isSelected}
-                      aria-label={`${opt.label}${opt.sublabel ? `, ${opt.sublabel}` : ""}${isSelected ? " (pre-selected)" : ""}`}
-                      className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67] ${
-                        isSelected
-                          ? "border-[#2A7B67] bg-[#2A7B67] text-white"
-                          : "border-[#E2E7E1] bg-white text-[#162420] hover:border-[#2A7B67] hover:bg-[#EEF1EC]"
-                      }`}
-                    >
-                      <span className="block font-medium">{opt.label}</span>
-                      {opt.sublabel && (
-                        <span
-                          className={`block text-[11px] ${
-                            isSelected ? "text-teal-100" : "text-muted"
-                          }`}
-                        >
-                          {opt.sublabel}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                {bookingSuggestions.allow_other && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOtherInput(true);
-                      setTimeout(() => otherInputRef.current?.focus(), 0);
-                    }}
-                    aria-expanded={showOtherInput}
-                    aria-label="Enter another option"
-                    className="rounded-lg border border-dashed border-border bg-card px-3 py-2 text-xs font-medium text-text transition-colors hover:border-accent hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    Other
-                  </button>
-                )}
-              </div>
-
-              {showOtherInput && (
-                <form onSubmit={handleOtherSubmit} className="mt-2.5 flex items-center gap-2">
-                  <input
-                    ref={otherInputRef}
-                    type="text"
-                    value={otherText}
-                    onChange={(e) => setOtherText(e.target.value)}
-                    placeholder={`Type ${bookingSuggestions.stage}`}
-                    aria-label={`Type preferred ${bookingSuggestions.stage}`}
-                    className="h-9 flex-1 rounded-lg border border-border bg-card px-3 text-xs text-foreground focus:border-accent focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!otherText.trim()}
-                    className="h-9 rounded-lg bg-[#2A7B67] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#216353] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A7B67]"
-                  >
-                    Send
-                  </button>
-                </form>
-              )}
+          {/* Quick Action Triggers (Book / Reschedule / Cancel Card Popups) */}
+          {!bookingSuggestions && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 bg-[#FAFBF9] px-4 py-2">
+              <span className="mr-1 text-[11px] font-medium text-[#5D6E68]">Quick actions:</span>
+              <button
+                type="button"
+                disabled={sendingText}
+                onClick={() => handleQuickPrompt("Cardiology")}
+                className="rounded-full border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-medium text-teal-900 transition-colors hover:bg-teal-100 disabled:opacity-50"
+              >
+                Book Cardiology
+              </button>
+              <button
+                type="button"
+                disabled={sendingText}
+                onClick={() => handleQuickPrompt("Reschedule my appointment")}
+                className="rounded-full border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
+              >
+                Reschedule
+              </button>
+              <button
+                type="button"
+                disabled={sendingText}
+                onClick={() => handleQuickPrompt("Cancel my appointment")}
+                className="rounded-full border border-rose-200 bg-rose-50/70 px-2.5 py-1 text-[11px] font-medium text-rose-900 transition-colors hover:bg-rose-100 disabled:opacity-50"
+              >
+                Cancel Appointment
+              </button>
             </div>
           )}
 

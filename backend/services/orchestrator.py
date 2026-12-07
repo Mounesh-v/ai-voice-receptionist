@@ -498,18 +498,28 @@ _FAST_APPOINTMENT_PATTERNS = (
     re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
     re.compile(r"\b(book|schedule)\b.*\b(with\s+)?(dr\.?|doctor)\b", re.I),
     re.compile(r"\b(appointment|slot|booking)\b.*\b(book|schedule|karna|karwana|chahiye|lena|fix)\b", re.I),
+    # Reschedule & cancel card popup flows
+    re.compile(r"\b(reschedule|postpone)\b", re.I),
+    re.compile(r"\b(cancel|move|change)\b.*\b(appointment|booking)\b", re.I),
+    re.compile(r"\b(appointment|booking)\b.*\b(cancel|reschedule|postpone|badalna|radd)\b", re.I),
+    re.compile(r"^\s*(cancel|reschedule|book)\s*$", re.I),
+    # Informal specialty & direct specialty queries ("cardiology", "skin doctor", "orthopedics")
     re.compile(
         r"\b(need|want|see|find|looking\s+for)\s+(?:a|an)\s+"
         r"(skin|heart|bone|child|kids|brain|eye|general|family|cardiolog\w*|dermatolog\w*|neurolog\w*|orthop\w*|pediatr\w*)\s*(?:doctor|specialist)?\b",
         re.I,
     ),
-    re.compile(r"(अपॉइंटमेंट.*(बुक|चाहिए|लेना|करना|कराना)|बुक.*अपॉइंटमेंट)"),
-    re.compile(r"(ಅಪಾಯಿಂಟ್.*(ಬುಕ್|ಬೇಕು|ಬೇಕಾಗಿದೆ|ಮಾಡಿ)|ಬುಕ್.*ಅಪಾಯಿಂಟ್)"),
+    re.compile(r"(अपॉइंटमेंट.*(बुक|चाहिए|लेना|करना|कराना|रद्द|कैंसल|रीशेड्यूल)|बुक.*अपॉइंटमेंट|रीशेड्यूल)"),
+    re.compile(r"(ಅಪಾಯಿಂಟ್.*(ಬುಕ್|ಬೇಕು|ಬೇಕಾಗಿದೆ|ಮಾಡಿ|ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ)|ಬುಕ್.*ಅಪಾಯಿಂಟ್)"),
+)
+
+_STANDALONE_SPECIALTY_RE = re.compile(
+    r"\b(cardiology|cardiologist|dermatology|dermatologist|orthopedics|orthopaedic|orthopedic|"
+    r"pediatrics|pediatrician|neurology|neurologist|general\s+physician|general\s+medicine)\b",
+    re.I,
 )
 
 _FAST_CRUD_PATTERNS = (
-    re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
-    re.compile(r"\b(appointment|booking)\b.*\b(cancel|reschedule|postpone|badalna|radd)\b", re.I),
     re.compile(
         r"\b(availab\w*|slots?|timings?|schedule)\b.*\b"
         r"(doct\w*|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
@@ -527,9 +537,9 @@ _FAST_CRUD_PATTERNS = (
         r"(doct\w*|dr\.?|specialists?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
         re.I,
     ),
-    # Hindi & Kannada cancel / reschedule / availability keywords
-    re.compile(r"(रद्द|कैंसल|रीशेड्यूल|डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
-    re.compile(r"(ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ|ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
+    # Hindi & Kannada doctor availability keywords
+    re.compile(r"(डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
+    re.compile(r"(ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
 )
 
 _FAST_RAG_PATTERNS = (
@@ -556,6 +566,9 @@ def _fast_route(text: str) -> str | None:
     for pat in _FAST_RAG_PATTERNS:
         if pat.search(text):
             return "rag"
+    # Standalone specialty ask ("cardiology", "about cardiology") -> Doctor Card popup
+    if _STANDALONE_SPECIALTY_RE.search(text or ""):
+        return "appointment"
     return None
 
 

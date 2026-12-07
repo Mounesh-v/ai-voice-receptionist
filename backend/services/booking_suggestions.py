@@ -778,12 +778,43 @@ def rebuild_suggestions_event(state: dict[str, Any]) -> Optional[dict[str, Any]]
 
 
 def _match_doctor_input(text: str, offered: list[dict[str, Any]], directory: list[dict[str, Any]]) -> tuple[Optional[dict[str, Any]], list[str]]:
-    lower = " ".join((text or "").lower().split())
-    # 1. Exact/substring against offered
+    lower = " ".join(re.sub(r"[,.;:!?।॥]+", " ", (text or "").lower()).split())
+    if not lower:
+        return (None, [])
+
+    # 1. Exact/substring match against offered doctor names (with or without "Dr.")
     for opt in offered:
-        if opt["label"].lower() in lower:
+        lbl = opt["label"].lower()
+        no_dr = lbl.replace("dr.", "").strip()
+        if lbl in lower or (no_dr and no_dr in lower):
             return ({"id": opt["value"], "name": opt["label"], "specialization": opt.get("sublabel", "")}, [])
-    # 2. Fuzzy against directory
+
+    # 2. Match by department / specialization / informal specialty keyword (e.g. "With neurology.")
+    matched_specs = [
+        spec for spec, kws in _SPEC_KEYWORDS.items()
+        if any(kw in lower for kw in kws)
+    ]
+    if matched_specs:
+        spec_docs = [
+            d for d in directory
+            if any(
+                ms.lower() in (d.get("specialization") or "").lower()
+                or (d.get("specialization") or "").lower() in ms.lower()
+                for ms in matched_specs
+            )
+        ]
+        if len(spec_docs) == 1:
+            return (spec_docs[0], [])
+        if len(spec_docs) >= 2:
+            return (None, [spec_docs[0]["name"], spec_docs[1]["name"]])
+
+    # Also check direct sublabel match against offered cards
+    for opt in offered:
+        sub = (opt.get("sublabel") or "").lower().strip()
+        if sub and sub in lower:
+            return ({"id": opt["value"], "name": opt["label"], "specialization": opt.get("sublabel", "")}, [])
+
+    # 3. Fuzzy match against directory names
     scored = sorted(
         ((d, fuzz.WRatio(lower, d["name"].lower())) for d in directory),
         key=lambda x: x[1],

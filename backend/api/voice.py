@@ -195,6 +195,20 @@ async def voice(websocket: WebSocket):
             # Used to cancel the currently running AI response.
             current_turn_task = None
             current_turn_id: str | None = None
+            flush_debounce_task: asyncio.Task | None = None
+
+            _TRAILING_INCOMPLETE_WORDS = frozenset({
+                "with", "for", "to", "on", "at", "in", "by", "from", "of",
+                "and", "or", "a", "an", "the", "my", "our", "some",
+                "appointment", "book", "schedule", "want", "need", "like", "have",
+            })
+
+            async def _debounced_flush():
+                try:
+                    await asyncio.sleep(0.30)
+                    await stt.flush()
+                except asyncio.CancelledError:
+                    pass
 
             async def send_json(data: dict):
                 """Safely send JSON to the browser."""
@@ -232,7 +246,7 @@ async def voice(websocket: WebSocket):
                 Receives both binary microphone chunks (forwarded to STT)
                 and JSON text messages (inserted into turn_queue).
                 """
-                nonlocal speech_started_at
+                nonlocal speech_started_at, flush_debounce_task
                 try:
                     while True:
                         msg = await websocket.receive()
@@ -293,10 +307,15 @@ async def voice(websocket: WebSocket):
                                             {"suggestion_id": sugg_id, "option_id": opt_id},
                                         ))
                                 elif payload.get("type") == "speech_start":
+                                    if flush_debounce_task is not None and not flush_debounce_task.done():
+                                        flush_debounce_task.cancel()
+                                        flush_debounce_task = None
                                     if speech_started_at is None:
                                         speech_started_at = time.perf_counter()
                                 elif payload.get("type") == "speech_end":
-                                    await stt.flush()
+                                    if flush_debounce_task is not None and not flush_debounce_task.done():
+                                        flush_debounce_task.cancel()
+                                    flush_debounce_task = asyncio.create_task(_debounced_flush())
                                 elif payload.get("type") == "barge_in":
                                     await interrupt_ai(target_turn_id=payload.get("turn_id"))
                             except json.JSONDecodeError:
@@ -311,7 +330,7 @@ async def voice(websocket: WebSocket):
                 Sarvam STT events -> barge-in + finished transcripts.
                 Auto-reconnects on idle socket close (when VAD gates silence).
                 """
-                nonlocal speech_started_at
+                nonlocal speech_started_at, flush_debounce_task
                 reconnects = 0
                 try:
                     while True:
@@ -336,7 +355,7 @@ async def voice(websocket: WebSocket):
                         await asyncio.sleep(60)
 
             async def _handle_stt_event(event: dict):
-                nonlocal speech_started_at
+                nonlocal speech_started_at, flush_debounce_task
                 for _ in (0,):
 
                     event_type = event["type"]
@@ -733,8 +752,16 @@ async def voice(websocket: WebSocket):
                     # Coalesce rapid split-sentence STT fragments (e.g. caller paused mid-sentence)
                     if canned_reply is None and selection is None and transcript:
                         while True:
+                            last_word = (
+                                transcript.rstrip(" .,!?।॥").split()[-1].lower()
+                                if transcript.rstrip(" .,!?।॥").split()
+                                else ""
+                            )
+                            coalesce_wait = 1.15 if last_word in _TRAILING_INCOMPLETE_WORDS else 0.65
                             try:
-                                next_item = await asyncio.wait_for(turn_queue.get(), timeout=0.35)
+                                next_item = await asyncio.wait_for(
+                                    turn_queue.get(), timeout=coalesce_wait
+                                )
                             except asyncio.TimeoutError:
                                 break
                             n_text, n_lang, n_stt, n_canned, n_sel = next_item
@@ -742,7 +769,10 @@ async def voice(websocket: WebSocket):
                                 await turn_queue.put(next_item)
                                 break
                             if n_text:
-                                transcript = f"{transcript.rstrip()} {n_text.lstrip()}".strip()
+                                left = transcript.rstrip()
+                                if left.endswith("."):
+                                    left = left[:-1].rstrip()
+                                transcript = f"{left} {n_text.lstrip()}".strip()
                             if n_lang:
                                 language = n_lang
                             if n_stt is not None:
@@ -876,6 +906,9 @@ async def voice(websocket: WebSocket):
 
             finally:
                 tts_warmup.cancel()
+
+                if flush_debounce_task is not None and not flush_debounce_task.done():
+                    flush_debounce_task.cancel()
 
                 if current_turn_task is not None and not current_turn_task.done():
                     current_turn_task.cancel()

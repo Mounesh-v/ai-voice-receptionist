@@ -97,7 +97,7 @@ class SarvamSTT:
                 model=SARVAM_STT_MODEL,
                 mode=self.mode,
                 sample_rate=str(STT_SAMPLE_RATE),
-                high_vad_sensitivity="true",   # snappier end-of-speech for conversation
+                high_vad_sensitivity="false",  # tolerate natural mid-sentence pauses without splitting
                 vad_signals="true",            # START_SPEECH / END_SPEECH events -> barge-in
                 flush_signal="true",           # enable client VAD speech_end -> stt.flush()
             )

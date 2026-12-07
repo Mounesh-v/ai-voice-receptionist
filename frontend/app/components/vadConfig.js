@@ -10,10 +10,11 @@ export const VAD_CONFIG = {
   negativeSpeechThreshold: 0.30,
   // Minimum consecutive speech frames to reject clicks/short noise.
   minSpeechFrames: 2,
-  // Silence frames (~32ms each) before firing speech_end (~384ms).
-  redemptionFrames: 12,
-  // Audio frames prepended before speech_start (~192ms) so first syllable isn't clipped.
-  preSpeechPadFrames: 6,
+  // Silence frames (~32ms each) before firing speech_end (~900ms) so natural
+  // mid-sentence pauses or breaths do not split a caller's utterance.
+  redemptionFrames: 28,
+  // Audio frames prepended before speech_start (~256ms) so first syllable isn't clipped.
+  preSpeechPadFrames: 8,
   // Minimum VAD-confirmed speech duration (ms) before triggering barge-in.
   minBargeInMs: 180,
 };

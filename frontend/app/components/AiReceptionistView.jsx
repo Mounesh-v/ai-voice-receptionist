@@ -175,6 +175,33 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
     }
   }, []);
 
+  // Pre-warm Silero VAD JS/ONNX/WASM assets in the background as soon as the
+  // logged-in receptionist view mounts so starting a call is near-instant.
+  useEffect(() => {
+    if (!VAD_CONFIG.enableClientVad || typeof window === "undefined") return;
+    const warm = () => {
+      import("@ricky0123/vad-web").catch(() => {});
+      [
+        "/vad/silero_vad_legacy.onnx",
+        "/vad/ort-wasm-simd-threaded.wasm",
+        "/vad/vad.worklet.bundle.min.js",
+      ].forEach((asset) => {
+        fetch(asset, { cache: "force-cache" }).catch(() => {});
+      });
+    };
+    const idleId =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(warm, { timeout: 1500 })
+        : setTimeout(warm, 300);
+    return () => {
+      if (typeof window.cancelIdleCallback === "function" && typeof idleId === "number") {
+        window.cancelIdleCallback(idleId);
+      } else {
+        clearTimeout(idleId);
+      }
+    };
+  }, []);
+
   function handleLanguageChange(code) {
     setLanguage(code);
     const chosen = LANGUAGES.find((item) => item.code === code);
@@ -404,13 +431,22 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
           streamRef.current = stream;
           const sharedAudioCtx = ensureAudioContext();
 
-          // Optional client-side Silero VAD + RMS loudness gate so quiet ambient
-          // noise, fan hum, and distant room chatter never reach STT or barge-in.
+          // Start microphone PCM capture IMMEDIATELY so the user can speak
+          // right away without waiting 5-7s for Silero VAD ONNX/WASM to boot.
+          // While Silero VAD initializes in the background, the RMS loudness
+          // gate already blocks quiet ambient noise and flushes speech cleanly.
           vadActiveRef.current = false;
           vadSpeakingRef.current = false;
           prePadChunksRef.current = [];
           let lastLoudAt = 0;
           let utteranceStartedSent = false;
+          let rmsEndTimer = null;
+          const clearRmsEndTimer = () => {
+            if (rmsEndTimer) {
+              clearTimeout(rmsEndTimer);
+              rmsEndTimer = null;
+            }
+          };
           const isCurrentlyLoud = () =>
             Date.now() - lastLoudAt <= (VAD_CONFIG.rmsHoldoverMs ?? 450);
           const emitSpeechStartWithPad = () => {
@@ -428,97 +464,6 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
               }),
             );
           };
-
-          if (VAD_CONFIG.enableClientVad) {
-            try {
-              const { MicVAD } = await import("@ricky0123/vad-web");
-              const vad = await MicVAD.new({
-                audioContext: sharedAudioCtx,
-                getStream: async () => stream,
-                pauseStream: async () => {},
-                baseAssetPath: "/vad/",
-                onnxWASMBasePath: "/vad/",
-                positiveSpeechThreshold: VAD_CONFIG.positiveSpeechThreshold,
-                negativeSpeechThreshold: VAD_CONFIG.negativeSpeechThreshold,
-                minSpeechFrames: VAD_CONFIG.minSpeechFrames,
-                redemptionFrames: VAD_CONFIG.redemptionFrames,
-                preSpeechPadFrames: VAD_CONFIG.preSpeechPadFrames,
-                onSpeechStart: () => {
-                  console.info("[VAD] speech_start");
-                  vadSpeakingRef.current = true;
-                  utteranceStartedSent = false;
-                  if (bargeInTimerRef.current) {
-                    clearTimeout(bargeInTimerRef.current);
-                    bargeInTimerRef.current = null;
-                  }
-                  // False-barge-in protection: require minBargeInMs of loud, VAD-confirmed speech.
-                  if (assistantStateRef.current === "speaking" || assistantStateRef.current === "thinking") {
-                    const targetTurnId = activeTurnIdRef.current;
-                    bargeInTimerRef.current = setTimeout(() => {
-                      bargeInTimerRef.current = null;
-                      if (!vadSpeakingRef.current || !utteranceStartedSent) return;
-                      if (targetTurnId) {
-                        interruptedTurnIdsRef.current.add(targetTurnId);
-                      }
-                      activeTurnIdRef.current = null;
-                      setStreamingAiText("");
-                      stopPlayback();
-                      if (socket.readyState === WebSocket.OPEN) {
-                        socket.send(
-                          JSON.stringify({
-                            type: "barge_in",
-                            turn_id: targetTurnId,
-                            timestamp_ms: Date.now(),
-                          }),
-                        );
-                      }
-                    }, VAD_CONFIG.minBargeInMs);
-                  }
-                  if (isCurrentlyLoud()) {
-                    emitSpeechStartWithPad();
-                  }
-                },
-                onVADMisfire: () => {
-                  vadSpeakingRef.current = false;
-                  utteranceStartedSent = false;
-                  if (bargeInTimerRef.current) {
-                    clearTimeout(bargeInTimerRef.current);
-                    bargeInTimerRef.current = null;
-                  }
-                },
-                onSpeechEnd: () => {
-                  console.info("[VAD] speech_end");
-                  const shouldNotifyEnd = utteranceStartedSent;
-                  vadSpeakingRef.current = false;
-                  utteranceStartedSent = false;
-                  if (bargeInTimerRef.current) {
-                    clearTimeout(bargeInTimerRef.current);
-                    bargeInTimerRef.current = null;
-                  }
-                  if (shouldNotifyEnd && socket.readyState === WebSocket.OPEN) {
-                    socket.send(
-                      JSON.stringify({
-                        type: "speech_end",
-                        timestamp_ms: Date.now(),
-                        turn_id: activeTurnIdRef.current,
-                      }),
-                    );
-                  }
-                },
-              });
-              if (isCurrentSocket(socket)) {
-                await vad.start();
-                vadRef.current = vad;
-                vadActiveRef.current = true;
-                console.info("[VAD] Silero VAD started on shared AudioContext");
-              } else {
-                vad.destroy();
-              }
-            } catch (vadErr) {
-              console.warn("[VAD] Silero VAD unavailable, falling back to raw PCM stream:", vadErr);
-              vadActiveRef.current = false;
-            }
-          }
 
           // Stream 16 kHz PCM16 frames on the shared AudioContext for AEC.
           const stopMic = await startPcmStream(
@@ -538,8 +483,40 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
               }
               const isLoudEnough = isCurrentlyLoud();
 
-              if ((!vadActiveRef.current && isLoudEnough) || (vadActiveRef.current && vadSpeakingRef.current && isLoudEnough)) {
-                if (vadActiveRef.current && !utteranceStartedSent) {
+              if (!vadActiveRef.current) {
+                // Fast RMS-gated mode while Silero VAD warms up in background.
+                if (isLoudEnough) {
+                  clearRmsEndTimer();
+                  if (!utteranceStartedSent) {
+                    emitSpeechStartWithPad();
+                  }
+                  socket.send(pcm);
+                } else {
+                  if (utteranceStartedSent && !rmsEndTimer) {
+                    rmsEndTimer = setTimeout(() => {
+                      rmsEndTimer = null;
+                      if (!vadActiveRef.current && utteranceStartedSent && socket.readyState === WebSocket.OPEN) {
+                        utteranceStartedSent = false;
+                        socket.send(
+                          JSON.stringify({
+                            type: "speech_end",
+                            timestamp_ms: Date.now(),
+                            turn_id: activeTurnIdRef.current,
+                          }),
+                        );
+                      }
+                    }, 900);
+                  }
+                  const buf = prePadChunksRef.current;
+                  buf.push(pcm);
+                  if (buf.length > 3) buf.shift();
+                }
+                return;
+              }
+
+              // Silero VAD + RMS dual-gated mode once VAD is active.
+              if (vadSpeakingRef.current && isLoudEnough) {
+                if (!utteranceStartedSent) {
                   emitSpeechStartWithPad();
                 }
                 socket.send(pcm);
@@ -555,13 +532,129 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
 
           // Session ended while the audio worklet was loading.
           if (!isCurrentSocket(socket)) {
+            clearRmsEndTimer();
             await stopMic();
             stream.getTracks().forEach((track) => track.stop());
             return;
           }
 
-          stopMicRef.current = stopMic;
+          stopMicRef.current = async () => {
+            clearRmsEndTimer();
+            await stopMic();
+          };
           setIsSessionActive(true);
+
+          // Initialize Silero VAD asynchronously in the background so it never
+          // blocks the user from speaking immediately after connecting.
+          if (VAD_CONFIG.enableClientVad) {
+            (async () => {
+              try {
+                const { MicVAD } = await import("@ricky0123/vad-web");
+                if (!isCurrentSocket(socket)) return;
+                const vad = await MicVAD.new({
+                  audioContext: sharedAudioCtx,
+                  getStream: async () => stream,
+                  pauseStream: async () => {},
+                  baseAssetPath: "/vad/",
+                  onnxWASMBasePath: "/vad/",
+                  positiveSpeechThreshold: VAD_CONFIG.positiveSpeechThreshold,
+                  negativeSpeechThreshold: VAD_CONFIG.negativeSpeechThreshold,
+                  minSpeechFrames: VAD_CONFIG.minSpeechFrames,
+                  redemptionFrames: VAD_CONFIG.redemptionFrames,
+                  preSpeechPadFrames: VAD_CONFIG.preSpeechPadFrames,
+                  onSpeechStart: () => {
+                    console.info("[VAD] speech_start");
+                    clearRmsEndTimer();
+                    vadSpeakingRef.current = true;
+                    utteranceStartedSent = false;
+                    if (bargeInTimerRef.current) {
+                      clearTimeout(bargeInTimerRef.current);
+                      bargeInTimerRef.current = null;
+                    }
+                    // False-barge-in protection: require minBargeInMs of loud, VAD-confirmed speech.
+                    if (assistantStateRef.current === "speaking" || assistantStateRef.current === "thinking") {
+                      const targetTurnId = activeTurnIdRef.current;
+                      bargeInTimerRef.current = setTimeout(() => {
+                        bargeInTimerRef.current = null;
+                        if (!vadSpeakingRef.current || !utteranceStartedSent) return;
+                        if (targetTurnId) {
+                          interruptedTurnIdsRef.current.add(targetTurnId);
+                        }
+                        activeTurnIdRef.current = null;
+                        setStreamingAiText("");
+                        stopPlayback();
+                        if (socket.readyState === WebSocket.OPEN) {
+                          socket.send(
+                            JSON.stringify({
+                              type: "barge_in",
+                              turn_id: targetTurnId,
+                              timestamp_ms: Date.now(),
+                            }),
+                          );
+                        }
+                      }, VAD_CONFIG.minBargeInMs);
+                    }
+                    if (isCurrentlyLoud()) {
+                      emitSpeechStartWithPad();
+                    }
+                  },
+                  onVADMisfire: () => {
+                    vadSpeakingRef.current = false;
+                    utteranceStartedSent = false;
+                    if (bargeInTimerRef.current) {
+                      clearTimeout(bargeInTimerRef.current);
+                      bargeInTimerRef.current = null;
+                    }
+                  },
+                  onSpeechEnd: () => {
+                    console.info("[VAD] speech_end");
+                    const shouldNotifyEnd = utteranceStartedSent;
+                    vadSpeakingRef.current = false;
+                    utteranceStartedSent = false;
+                    if (bargeInTimerRef.current) {
+                      clearTimeout(bargeInTimerRef.current);
+                      bargeInTimerRef.current = null;
+                    }
+                    if (shouldNotifyEnd && socket.readyState === WebSocket.OPEN) {
+                      socket.send(
+                        JSON.stringify({
+                          type: "speech_end",
+                          timestamp_ms: Date.now(),
+                          turn_id: activeTurnIdRef.current,
+                        }),
+                      );
+                    }
+                  },
+                });
+                if (isCurrentSocket(socket)) {
+                  clearRmsEndTimer();
+                  await vad.start();
+                  vadRef.current = vad;
+                  if (utteranceStartedSent) {
+                    if (isCurrentlyLoud()) {
+                      vadSpeakingRef.current = true;
+                    } else {
+                      utteranceStartedSent = false;
+                      socket.send(
+                        JSON.stringify({
+                          type: "speech_end",
+                          timestamp_ms: Date.now(),
+                          turn_id: activeTurnIdRef.current,
+                        }),
+                      );
+                    }
+                  }
+                  vadActiveRef.current = true;
+                  console.info("[VAD] Silero VAD started on shared AudioContext");
+                } else {
+                  vad.destroy();
+                }
+              } catch (vadErr) {
+                console.warn("[VAD] Silero VAD unavailable, keeping RMS-gated PCM stream:", vadErr);
+                vadActiveRef.current = false;
+              }
+            })();
+          }
         } catch (err) {
           console.error("Microphone error:", err);
 

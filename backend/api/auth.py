@@ -12,7 +12,11 @@ from models.user import (
     format_user_response,
 )
 from database.mongodb import get_users_collection
-from database.redis import create_session, delete_session
+from database.redis import create_session, delete_session, get_session
+from services.memory.stores import (
+    invalidate_user_memory_cache,
+    schedule_user_memory_preload,
+)
 from services.security import hash_password, verify_password, generate_session_id
 from middleware.auth import get_current_user, extract_session_id, AuthenticatedUser
 from config import (
@@ -150,6 +154,10 @@ async def login(payload: UserLoginRequest, response: Response):
         path="/",
     )
 
+    # Preload user memory (summary, facts, STT keyterms) immediately at login
+    # so the first voice turn starts with zero MongoDB wait.
+    schedule_user_memory_preload(user_id)
+
     safe_user = format_user_response(user)
     return {
         "message": "Login successful",
@@ -167,6 +175,9 @@ async def logout(request: Request, response: Response):
     session_id = extract_session_id(request)
     if session_id:
         try:
+            sess = await get_session(session_id)
+            if sess and sess.get("user_id"):
+                invalidate_user_memory_cache(str(sess["user_id"]))
             await delete_session(session_id)
         except Exception as exc:
             logger.warning(f"Error deleting Redis session on logout: {exc}")
@@ -190,6 +201,8 @@ async def logout(request: Request, response: Response):
     description="Returns the profile of the currently logged-in user or admin from the validated session."
 )
 async def get_me(current_user: AuthenticatedUser = Depends(get_current_user)):
+    # Warm memory on page load / session resume as well (no-op if already cached).
+    schedule_user_memory_preload(current_user.user_id)
     return {
         "id": current_user.user_id,
         "name": current_user.name,

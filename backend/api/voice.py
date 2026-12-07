@@ -20,6 +20,7 @@ from services.failsafe import (
     reset_failure_count,
     should_offer_handoff,
 )
+from services.memory.stores import schedule_user_memory_preload
 from services.memory.updater import schedule_memory_update
 from services.booking_suggestions import get_booking_state
 from services.orchestrator import flush_conversation_checkpoint, run_turn_stream
@@ -120,30 +121,18 @@ async def voice(websocket: WebSocket):
         await websocket.close(code=1013, reason="Server busy")
         return
 
-    try:
-        conversation_id = await run_in_threadpool(
-            start_conversation,
-            str(current_user["user_id"]),
-        )
-    except Exception as error:
-        await cap_state.release_call_slot()
-        print("Could not start conversation:", repr(error))
-        await websocket.close(
-            code=1011,
-            reason="Conversation storage unavailable",
-        )
-        return
-    print(f"Appointment conversation ID: {conversation_id}")
-    print(f"Selected language: {selected_language}")
-    print(
-        f"Authenticated voice user: {current_user['user_id']}"
-    )
+    # Ensure user memory is warm (no-op if already preloaded at login / /auth/me).
+    schedule_user_memory_preload(str(current_user["user_id"]))
 
     await websocket.accept()
     session_guard = SessionRateGuard()
 
     print("Browser WebSocket connected")
+    print(f"Selected language: {selected_language}")
+    print(f"Authenticated voice user: {current_user['user_id']}")
+
     _bg_tasks: set[asyncio.Task] = set()
+    conversation_id: str | None = None
 
     def _spawn_bg(coro) -> asyncio.Task:
         t = asyncio.create_task(coro)
@@ -152,6 +141,8 @@ async def voice(websocket: WebSocket):
         return t
 
     async def persist_message(role: str, content: str):
+        if not conversation_id:
+            return
         t0 = time.perf_counter()
         try:
             await run_in_threadpool(
@@ -168,11 +159,35 @@ async def voice(websocket: WebSocket):
 
     try:
         stt_mode = "transcribe" if selected_language == "en-IN" else "codemix"
-
-        async with SarvamSTT(
+        stt_client = SarvamSTT(
             language_code=selected_language,
             mode=stt_mode,
-        ) as stt, StreamingSpeech(selected_language) as tts:
+        )
+
+        # Open Sarvam STT and create the MongoDB conversation record concurrently
+        # while the browser initializes the microphone in parallel.
+        conv_task = asyncio.create_task(
+            run_in_threadpool(start_conversation, str(current_user["user_id"]))
+        )
+        stt_task = asyncio.create_task(stt_client.__aenter__())
+
+        try:
+            conversation_id, stt = await asyncio.gather(conv_task, stt_task)
+        except Exception as init_err:
+            # Clean up whichever sibling succeeded before re-raising.
+            if not conv_task.done():
+                conv_task.cancel()
+            if not stt_task.done():
+                stt_task.cancel()
+            elif not stt_task.cancelled() and stt_task.exception() is None:
+                with contextlib.suppress(Exception):
+                    await stt_client.close()
+            raise init_err
+
+        print(f"Appointment conversation ID: {conversation_id}")
+
+        try:
+          async with StreamingSpeech(selected_language) as tts:
 
             print("Connected to Sarvam STT + TTS")
 
@@ -924,6 +939,9 @@ async def voice(websocket: WebSocket):
                     *cleanup_tasks,
                     return_exceptions=True,
                 )
+        finally:
+            with contextlib.suppress(Exception):
+                await stt_client.close()
 
     except WebSocketDisconnect:
 
@@ -951,16 +969,17 @@ async def voice(websocket: WebSocket):
             )
     finally:
         await cap_state.release_call_slot()
-        with contextlib.suppress(Exception):
-            await flush_conversation_checkpoint(conversation_id)
-        try:
-            await run_in_threadpool(
-                end_conversation,
-                conversation_id,
-                str(current_user["user_id"]),
-            )
-        except Exception as error:
-            print("Could not end conversation:", repr(error))
+        if conversation_id:
+            with contextlib.suppress(Exception):
+                await flush_conversation_checkpoint(conversation_id)
+            try:
+                await run_in_threadpool(
+                    end_conversation,
+                    conversation_id,
+                    str(current_user["user_id"]),
+                )
+            except Exception as error:
+                print("Could not end conversation:", repr(error))
 
 
 async def authenticate_websocket(

@@ -49,7 +49,11 @@ from services.chat import generate_response, stream_response
 from services.conversation_memory import get_conversation_history
 from services.memory import semantic as semantic_memory
 from services.memory.context_builder import build_context
-from services.memory.stores import get_user_facts, get_user_summary
+from services.memory.stores import (
+    get_cached_user_memory,
+    get_user_facts,
+    get_user_summary,
+)
 from services.perf_metrics import (
     add_metric,
     get_turn_metrics,
@@ -274,12 +278,12 @@ async def load_memory(state: TurnState) -> dict:
         history = history[-MEMORY_RECENT_MESSAGES:]
 
     # Rolling summary + long-term facts + optional semantic retrieval.
-    # Run these independent I/O operations concurrently so the LLM is not
-    # blocked on optional memory.  Each has its own timeout so a slow/unreachable
-    # source cannot stall the turn.
+    # Use login-preloaded cache first (0ms), falling back to bounded MongoDB
+    # reads only on a cold cache miss.
     memory_tasks: list[tuple[str, asyncio.Task]] = []
+    cached_mem = get_cached_user_memory(user_id) if MEMORY_ENABLED else None
 
-    if MEMORY_ENABLED:
+    if MEMORY_ENABLED and cached_mem is None:
         mongo_timeout = MEMORY_MONGO_TIMEOUT_MS / 1000.0
         # Summary (cross-session, keyed by user).
         summary_task = asyncio.create_task(asyncio.wait_for(
@@ -358,8 +362,12 @@ async def load_memory(state: TurnState) -> dict:
             results[name] = [] if name != "summary" else ""
 
     snippets = results.get("semantic", []) or []
-    summary = results.get("summary", "") or ""
-    facts = results.get("facts", []) or []
+    if cached_mem is not None:
+        summary = cached_mem.get("summary", "") or ""
+        facts = cached_mem.get("facts", []) or []
+    else:
+        summary = results.get("summary", "") or ""
+        facts = results.get("facts", []) or []
 
     return {
         "messages": history,

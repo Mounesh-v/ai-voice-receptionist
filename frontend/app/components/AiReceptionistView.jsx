@@ -389,7 +389,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
             audio: {
               echoCancellation: true,
               noiseSuppression: true,
-              autoGainControl: true,
+              autoGainControl: false,
               channelCount: 1,
             },
           });
@@ -404,10 +404,31 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
           streamRef.current = stream;
           const sharedAudioCtx = ensureAudioContext();
 
-          // Optional client-side Silero VAD (gates noise/silence before STT).
+          // Optional client-side Silero VAD + RMS loudness gate so quiet ambient
+          // noise, fan hum, and distant room chatter never reach STT or barge-in.
           vadActiveRef.current = false;
           vadSpeakingRef.current = false;
           prePadChunksRef.current = [];
+          let lastLoudAt = 0;
+          let utteranceStartedSent = false;
+          const isCurrentlyLoud = () =>
+            Date.now() - lastLoudAt <= (VAD_CONFIG.rmsHoldoverMs ?? 450);
+          const emitSpeechStartWithPad = () => {
+            if (utteranceStartedSent || socket.readyState !== WebSocket.OPEN) return;
+            utteranceStartedSent = true;
+            for (const padPcm of prePadChunksRef.current) {
+              socket.send(padPcm);
+            }
+            prePadChunksRef.current = [];
+            socket.send(
+              JSON.stringify({
+                type: "speech_start",
+                timestamp_ms: Date.now(),
+                turn_id: activeTurnIdRef.current,
+              }),
+            );
+          };
+
           if (VAD_CONFIG.enableClientVad) {
             try {
               const { MicVAD } = await import("@ricky0123/vad-web");
@@ -425,16 +446,17 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
                 onSpeechStart: () => {
                   console.info("[VAD] speech_start");
                   vadSpeakingRef.current = true;
+                  utteranceStartedSent = false;
                   if (bargeInTimerRef.current) {
                     clearTimeout(bargeInTimerRef.current);
                     bargeInTimerRef.current = null;
                   }
-                  // False-barge-in protection: require minBargeInMs of VAD-confirmed speech.
+                  // False-barge-in protection: require minBargeInMs of loud, VAD-confirmed speech.
                   if (assistantStateRef.current === "speaking" || assistantStateRef.current === "thinking") {
                     const targetTurnId = activeTurnIdRef.current;
                     bargeInTimerRef.current = setTimeout(() => {
                       bargeInTimerRef.current = null;
-                      if (!vadSpeakingRef.current) return;
+                      if (!vadSpeakingRef.current || !utteranceStartedSent) return;
                       if (targetTurnId) {
                         interruptedTurnIdsRef.current.add(targetTurnId);
                       }
@@ -452,22 +474,13 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
                       }
                     }, VAD_CONFIG.minBargeInMs);
                   }
-                  if (socket.readyState === WebSocket.OPEN) {
-                    for (const padPcm of prePadChunksRef.current) {
-                      socket.send(padPcm);
-                    }
-                    prePadChunksRef.current = [];
-                    socket.send(
-                      JSON.stringify({
-                        type: "speech_start",
-                        timestamp_ms: Date.now(),
-                        turn_id: activeTurnIdRef.current,
-                      }),
-                    );
+                  if (isCurrentlyLoud()) {
+                    emitSpeechStartWithPad();
                   }
                 },
                 onVADMisfire: () => {
                   vadSpeakingRef.current = false;
+                  utteranceStartedSent = false;
                   if (bargeInTimerRef.current) {
                     clearTimeout(bargeInTimerRef.current);
                     bargeInTimerRef.current = null;
@@ -475,12 +488,14 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
                 },
                 onSpeechEnd: () => {
                   console.info("[VAD] speech_end");
+                  const shouldNotifyEnd = utteranceStartedSent;
                   vadSpeakingRef.current = false;
+                  utteranceStartedSent = false;
                   if (bargeInTimerRef.current) {
                     clearTimeout(bargeInTimerRef.current);
                     bargeInTimerRef.current = null;
                   }
-                  if (socket.readyState === WebSocket.OPEN) {
+                  if (shouldNotifyEnd && socket.readyState === WebSocket.OPEN) {
                     socket.send(
                       JSON.stringify({
                         type: "speech_end",
@@ -510,10 +525,26 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
             stream,
             (pcm) => {
               if (socket.readyState !== WebSocket.OPEN) return;
-              if (!vadActiveRef.current || vadSpeakingRef.current) {
+              const samples = new Int16Array(pcm);
+              let sumSq = 0;
+              for (let i = 0; i < samples.length; i += 1) {
+                const s = samples[i] / 32768;
+                sumSq += s * s;
+              }
+              const rms = samples.length > 0 ? Math.sqrt(sumSq / samples.length) : 0;
+              const nowMs = Date.now();
+              if (rms >= (VAD_CONFIG.minRmsThreshold ?? 0.014)) {
+                lastLoudAt = nowMs;
+              }
+              const isLoudEnough = isCurrentlyLoud();
+
+              if ((!vadActiveRef.current && isLoudEnough) || (vadActiveRef.current && vadSpeakingRef.current && isLoudEnough)) {
+                if (vadActiveRef.current && !utteranceStartedSent) {
+                  emitSpeechStartWithPad();
+                }
                 socket.send(pcm);
               } else {
-                // Keep ~preSpeechPadFrames (~200ms = 2-3 100ms chunks) for onset padding.
+                // Keep ~preSpeechPadFrames (~200-300ms = 3 chunks) for onset padding.
                 const buf = prePadChunksRef.current;
                 buf.push(pcm);
                 if (buf.length > 3) buf.shift();

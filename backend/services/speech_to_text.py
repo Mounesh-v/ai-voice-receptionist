@@ -98,6 +98,9 @@ class SarvamSTT:
                 mode=self.mode,
                 sample_rate=str(STT_SAMPLE_RATE),
                 high_vad_sensitivity="false",  # tolerate natural mid-sentence pauses without splitting
+                positive_speech_threshold="0.72",
+                negative_speech_threshold="0.50",
+                min_speech_frames="5",
                 vad_signals="true",            # START_SPEECH / END_SPEECH events -> barge-in
                 flush_signal="true",           # enable client VAD speech_end -> stt.flush()
             )

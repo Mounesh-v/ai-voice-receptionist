@@ -139,6 +139,7 @@ class TurnState(TypedDict, total=False):
     selection: Optional[dict[str, str]]
     resume_booking_line: str
     ui_events: list[dict]
+    use_popup: bool
     escalation_priority: str
     escalation_reason: str
     # Outputs
@@ -1004,6 +1005,177 @@ async def generate_node(state: TurnState) -> dict:
 
 
 # ------------------------------------------------------------------
+# Popup Decision Node (decides whether to render a UI card popup)
+# ------------------------------------------------------------------
+
+_DOCTOR_QUERY_RE = re.compile(
+    r"\b(doct\w*|dr\.?|specialists?|cardiolog\w*|dermatolog\w*|neurolog\w*|"
+    r"orthop\w*|pediatr\w*|physicians?)\b|(डॉक्टर|ಡಾಕ್ಟರ್|ವೈದ್ಯರು)",
+    re.I,
+)
+_ALL_DOCTORS_RE = re.compile(
+    r"\b(all\s+doct\w*|list\s+(?:of\s+)?doct\w*|show\s+doct\w*|doct\w*\s+names?|"
+    r"who\s+are\s+(?:the\s+)?doct\w*|which\s+doct\w*\s+do\s+you\s+have|"
+    r"available\s+doct\w*|our\s+doct\w*|tell\s+(?:all\s+)?doct\w*)\b",
+    re.I,
+)
+
+
+def _fetch_full_doctors_sync() -> list[dict[str, Any]]:
+    from database.mongodb import get_db
+
+    db = get_db()
+    if db is None:
+        return []
+    rows = list(
+        db["doctors"].find(
+            {"available": True},
+            {
+                "_id": 1,
+                "doctor_id": 1,
+                "name": 1,
+                "department": 1,
+                "specialization": 1,
+                "qualification": 1,
+                "experience": 1,
+                "consultation_fee": 1,
+                "location": 1,
+                "languages": 1,
+                "bio": 1,
+            },
+        )
+    )
+    out: list[dict[str, Any]] = []
+    for d in rows:
+        name = str(d.get("name") or "").strip()
+        if not name:
+            continue
+        spec = str(d.get("specialization") or "").strip()
+        dept = str(d.get("department") or spec or "General").strip()
+        out.append({
+            "doctor_id": str(d.get("doctor_id") or d["_id"]),
+            "name": name,
+            "department": dept,
+            "specialization": spec or dept,
+            "qualification": str(d.get("qualification") or "").strip(),
+            "experience": d.get("experience"),
+            "consultation_fee": d.get("consultation_fee"),
+            "location": str(d.get("location") or "").strip(),
+            "languages": list(d.get("languages") or []),
+            "bio": str(d.get("bio") or "").strip(),
+        })
+    return out
+
+
+async def popup_decision_node(state: TurnState) -> dict:
+    """Decide whether this turn should display an interactive UI popup card.
+
+    - Preserves existing popups (booking/reschedule/cancel wizard, emergency card).
+    - For doctor directory / specific doctor queries without an active wizard,
+      emits a `doctor_directory_popup` (`scope="all"` or `scope="single"`).
+    - For greetings / general FAQs / non-visual replies, sets `use_popup=False`.
+    """
+    existing_events = state.get("ui_events") or []
+    if any(
+        isinstance(ev, dict)
+        and ev.get("type") in (
+            "booking_suggestions",
+            "booking_suggestions_clear",
+            "emergency_escalation",
+            "booking_confirmed",
+        )
+        for ev in existing_events
+    ):
+        return {"use_popup": True}
+
+    route = str(state.get("route") or "")
+    if route in ("escalation", "conversational"):
+        return {"use_popup": False}
+
+    transcript = (state.get("transcript") or "").strip()
+    if not transcript or not _DOCTOR_QUERY_RE.search(transcript):
+        return {"use_popup": False}
+
+    doctors = await asyncio.to_thread(_fetch_full_doctors_sync)
+    if not doctors:
+        return {"use_popup": False}
+
+    lower = transcript.lower()
+
+    # 1. Check if caller asked about one specific doctor by name
+    named_matches: list[dict[str, Any]] = []
+    for d in doctors:
+        d_low = d["name"].lower()
+        no_dr = d_low.replace("dr.", "").strip()
+        if d_low in lower or (no_dr and no_dr in lower):
+            named_matches.append(d)
+
+    if len(named_matches) == 1:
+        doc = named_matches[0]
+        return {
+            "use_popup": True,
+            "ui_events": [
+                {
+                    "type": "doctor_directory_popup",
+                    "scope": "single",
+                    "title": f"{doc['name']} — {doc['specialization']}",
+                    "doctors": [doc],
+                }
+            ],
+        }
+
+    # 2. Check if caller asked for a specific department/specialty (not "all doctors")
+    if not _ALL_DOCTORS_RE.search(transcript):
+        from services.booking_suggestions import _SPEC_KEYWORDS
+
+        matched_specs = [
+            spec
+            for spec, kws in _SPEC_KEYWORDS.items()
+            if any(kw in lower for kw in kws)
+        ]
+        spec_matches = [
+            d
+            for d in doctors
+            if any(
+                ms.lower() in d["specialization"].lower()
+                or ms.lower() in d["department"].lower()
+                for ms in matched_specs
+            )
+        ]
+        if spec_matches:
+            scope = "single" if len(spec_matches) == 1 else "department"
+            title = (
+                f"{spec_matches[0]['name']} — {spec_matches[0]['specialization']}"
+                if scope == "single"
+                else f"{matched_specs[0]} Specialists"
+            )
+            return {
+                "use_popup": True,
+                "ui_events": [
+                    {
+                        "type": "doctor_directory_popup",
+                        "scope": scope,
+                        "title": title,
+                        "doctors": spec_matches,
+                    }
+                ],
+            }
+
+    # 3. General / "all doctors" query -> popup complete list with departments
+    return {
+        "use_popup": True,
+        "ui_events": [
+            {
+                "type": "doctor_directory_popup",
+                "scope": "all",
+                "title": "Our Doctors & Departments",
+                "doctors": doctors,
+            }
+        ],
+    }
+
+
+# ------------------------------------------------------------------
 # Graph
 # ------------------------------------------------------------------
 
@@ -1124,6 +1296,7 @@ def _get_graph():
     builder.add_node("retrieve_rag", retrieve_rag)
     builder.add_node("build_context", build_context_node)
     builder.add_node("generate_node", generate_node)
+    builder.add_node("popup_decision_node", popup_decision_node)
 
     builder.add_edge(START, "load_memory")
     builder.add_edge("load_memory", "decide_route")
@@ -1142,11 +1315,12 @@ def _get_graph():
 
     builder.add_edge("retrieve_rag", "build_context")
     builder.add_edge("build_context", "generate_node")
-    builder.add_edge("escalation_node", END)
-    builder.add_edge("appointment_node", END)
-    builder.add_edge("crud_node", END)
-    builder.add_edge("conversational_node", END)
-    builder.add_edge("generate_node", END)
+    builder.add_edge("escalation_node", "popup_decision_node")
+    builder.add_edge("appointment_node", "popup_decision_node")
+    builder.add_edge("crud_node", "popup_decision_node")
+    builder.add_edge("conversational_node", "popup_decision_node")
+    builder.add_edge("generate_node", "popup_decision_node")
+    builder.add_edge("popup_decision_node", END)
 
     _graph = builder.compile(checkpointer=_get_checkpointer())
     return _graph

@@ -21,6 +21,7 @@ import { gsap, useGSAP, tactilePressProps } from "@/lib/gsap";
 import { toast } from "sonner";
 import { BookingActionCard } from "@/components/ui/BookingActionCard";
 import { BookingConfirmedSummary } from "@/components/ui/BookingConfirmedBadge";
+import { DoctorDirectoryCard } from "@/components/ui/DoctorDirectoryCard";
 import { EmergencyEscalationCard } from "@/components/ui/EmergencyEscalationCard";
 
 const VOICE_WS_URL = process.env.NEXT_PUBLIC_VOICE_WS_URL || null;
@@ -90,6 +91,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
   const [currentTranscript, setCurrentTranscript] = useState("");
   const [streamingAiText, setStreamingAiText] = useState("");
   const [bookingSuggestions, setBookingSuggestions] = useState(null);
+  const [doctorPopup, setDoctorPopup] = useState(null);
   const [showOtherInput, setShowOtherInput] = useState(false);
   const [otherText, setOtherText] = useState("");
   const otherInputRef = useRef(null);
@@ -143,7 +145,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
   // Auto-scroll chat
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, currentTranscript, bookingSuggestions]);
+  }, [messages, currentTranscript, bookingSuggestions, doctorPopup]);
 
   // Duration timer
   useEffect(() => {
@@ -619,8 +621,13 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
 
             if (data.type === "booking_suggestions" && Array.isArray(data.options)) {
               setBookingSuggestions(data);
+              setDoctorPopup(null);
               setShowOtherInput(false);
               setOtherText("");
+            }
+
+            if (data.type === "doctor_directory_popup" && Array.isArray(data.doctors)) {
+              setDoctorPopup(data);
             }
 
             if (data.type === "emergency_escalation") {
@@ -752,8 +759,14 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
 
     if (data.type === "booking_suggestions" && Array.isArray(data.options)) {
       setBookingSuggestions(data);
+      setDoctorPopup(null);
       setShowOtherInput(false);
       setOtherText("");
+      return;
+    }
+
+    if (data.type === "doctor_directory_popup" && Array.isArray(data.doctors)) {
+      setDoctorPopup(data);
       return;
     }
 
@@ -1425,6 +1438,18 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
                   <span>Processing request</span>
                 </div>
               </div>
+            )}
+
+            {/* Doctor Directory / Single Doctor Spotlight Popup (from popup_decision_node) */}
+            {doctorPopup && !bookingSuggestions && (
+              <DoctorDirectoryCard
+                popup={doctorPopup}
+                onBookDoctor={(doc) => {
+                  setDoctorPopup(null);
+                  handleQuickPrompt(`Book an appointment with ${doc.name}`);
+                }}
+                onDismiss={() => setDoctorPopup(null)}
+              />
             )}
 
             {/* Interactive Chat Card Popup for Booking / Reschedule / Cancel */}

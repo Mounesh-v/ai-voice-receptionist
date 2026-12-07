@@ -3,6 +3,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import uuid4
 from typing import Optional
+from zoneinfo import ZoneInfo
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -146,6 +147,9 @@ def iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+
+
 def make_slot_id(
     doctor_id: str,
     start: datetime
@@ -155,6 +159,32 @@ def make_slot_id(
     """
 
     return f"{doctor_id}:{iso(start)}"
+
+
+def make_patient_slot_id(
+    user_id: str,
+    start: datetime
+) -> str:
+    """
+    Generate a unique slot ID using patient + appointment time
+    to prevent a patient from booking two overlapping appointments.
+    """
+
+    return f"patient:{user_id}:{iso(start)}"
+
+
+def make_patient_doctor_day_id(
+    user_id: str,
+    doctor_id: str,
+    start: datetime
+) -> str:
+    """
+    Generate a unique lock ID for patient + doctor + local IST date
+    to prevent duplicate bookings with the same doctor on the same day.
+    """
+
+    local_day = start.astimezone(INDIA_TZ).date().isoformat()
+    return f"patient_doc_day:{user_id}:{doctor_id}:{local_day}"
 
 
 # ============================================================
@@ -362,22 +392,64 @@ def create_appointment_record(
             detail="Authenticated account was not found"
         )
 
-    # 4. Generate unique doctor/time slot
+    # 4. Generate atomic lock keys (patient+time, patient+doctor+day, doctor+time)
     slot_key = make_slot_id(payload.doctor_id, start)
+    patient_slot_key = make_patient_slot_id(user_id, start)
+    patient_doc_day_key = make_patient_doctor_day_id(user_id, payload.doctor_id, start)
 
-    # 5. Reserve appointment slot
+    # 5a. Prevent the same patient from double-booking the same time slot
     try:
         slots_collection.insert_one(
             {
-                "_id": slot_key,
+                "_id": patient_slot_key,
+                "kind": "patient_slot",
+                "user_id": user_id,
                 "doctor_id": payload.doctor_id,
-                "appointment_start": iso(start)
+                "appointment_start": iso(start),
             }
         )
     except DuplicateKeyError:
         raise HTTPException(
             status_code=409,
-            detail="This doctor is already booked at that time"
+            detail="You already have an appointment scheduled at this time",
+        )
+
+    # 5b. Prevent the same patient from booking the same doctor twice on the same day
+    try:
+        slots_collection.insert_one(
+            {
+                "_id": patient_doc_day_key,
+                "kind": "patient_doctor_day",
+                "user_id": user_id,
+                "doctor_id": payload.doctor_id,
+                "appointment_start": iso(start),
+            }
+        )
+    except DuplicateKeyError:
+        slots_collection.delete_one({"_id": patient_slot_key})
+        raise HTTPException(
+            status_code=409,
+            detail="You already have an appointment booked with this doctor on this date. Please reschedule your existing appointment instead.",
+        )
+
+    # 5c. Reserve atomic doctor/time slot (prevents two patients booking same slot)
+    try:
+        slots_collection.insert_one(
+            {
+                "_id": slot_key,
+                "kind": "doctor_slot",
+                "user_id": user_id,
+                "doctor_id": payload.doctor_id,
+                "appointment_start": iso(start),
+            }
+        )
+    except DuplicateKeyError:
+        slots_collection.delete_many(
+            {"_id": {"$in": [patient_slot_key, patient_doc_day_key]}}
+        )
+        raise HTTPException(
+            status_code=409,
+            detail="This doctor is already booked at that time",
         )
 
     # 6. Generate appointment ID & enrich doctor metadata
@@ -415,7 +487,9 @@ def create_appointment_record(
     try:
         appointments.insert_one(doc)
     except Exception:
-        slots_collection.delete_one({"_id": slot_key})
+        slots_collection.delete_many(
+            {"_id": {"$in": [slot_key, patient_slot_key, patient_doc_day_key]}}
+        )
         raise HTTPException(
             status_code=500,
             detail="Could not save appointment; please retry"
@@ -687,17 +761,21 @@ def cancel_appointment_record(
             )
         )
 
-    # 5. Release appointment slot
+    # 5. Release doctor, patient-time, and patient-doctor-day locks
     old_start = datetime.fromisoformat(
         doc["appointment_start"]
-    )
+    ).astimezone(timezone.utc)
+    owner_id = str(doc.get("user_id") or user_id)
 
-    slots_collection.delete_one(
+    slots_collection.delete_many(
         {
-            "_id": make_slot_id(
-                doc["doctor_id"],
-                old_start
-            )
+            "_id": {
+                "$in": [
+                    make_slot_id(doc["doctor_id"], old_start),
+                    make_patient_slot_id(owner_id, old_start),
+                    make_patient_doctor_day_id(owner_id, doc["doctor_id"], old_start),
+                ]
+            }
         }
     )
 
@@ -789,29 +867,72 @@ def reschedule_appointment_record(
             detail="Choose a different appointment time"
         )
 
-    # 8. Generate old and new slot keys
-    new_key = make_slot_id(
-        doc["doctor_id"],
-        new_start
-    )
-    old_key = make_slot_id(
-        doc["doctor_id"],
-        old_start
-    )
+    # 8. Generate old and new lock keys (doctor+time, patient+time, patient+doctor+day)
+    owner_id = str(doc.get("user_id") or user_id)
+    new_key = make_slot_id(doc["doctor_id"], new_start)
+    old_key = make_slot_id(doc["doctor_id"], old_start)
+    new_patient_key = make_patient_slot_id(owner_id, new_start)
+    old_patient_key = make_patient_slot_id(owner_id, old_start)
+    new_pdd_key = make_patient_doctor_day_id(owner_id, doc["doctor_id"], new_start)
+    old_pdd_key = make_patient_doctor_day_id(owner_id, doc["doctor_id"], old_start)
 
-    # 9. Reserve the new slot
+    acquired_new_keys: list[str] = []
+
+    # 9a. Reserve patient+time lock (prevents rescheduling onto another appointment at same time)
+    try:
+        slots_collection.insert_one(
+            {
+                "_id": new_patient_key,
+                "kind": "patient_slot",
+                "user_id": owner_id,
+                "doctor_id": doc["doctor_id"],
+                "appointment_start": iso(new_start),
+            }
+        )
+        acquired_new_keys.append(new_patient_key)
+    except DuplicateKeyError:
+        raise HTTPException(
+            status_code=409,
+            detail="You already have another appointment scheduled at this time",
+        )
+
+    # 9b. Reserve patient+doctor+day lock if moving to a different date
+    if new_pdd_key != old_pdd_key:
+        try:
+            slots_collection.insert_one(
+                {
+                    "_id": new_pdd_key,
+                    "kind": "patient_doctor_day",
+                    "user_id": owner_id,
+                    "doctor_id": doc["doctor_id"],
+                    "appointment_start": iso(new_start),
+                }
+            )
+            acquired_new_keys.append(new_pdd_key)
+        except DuplicateKeyError:
+            slots_collection.delete_many({"_id": {"$in": acquired_new_keys}})
+            raise HTTPException(
+                status_code=409,
+                detail="You already have an appointment booked with this doctor on that date",
+            )
+
+    # 9c. Reserve the new doctor/time slot
     try:
         slots_collection.insert_one(
             {
                 "_id": new_key,
+                "kind": "doctor_slot",
+                "user_id": owner_id,
                 "doctor_id": doc["doctor_id"],
-                "appointment_start": iso(new_start)
+                "appointment_start": iso(new_start),
             }
         )
+        acquired_new_keys.append(new_key)
     except DuplicateKeyError:
+        slots_collection.delete_many({"_id": {"$in": acquired_new_keys}})
         raise HTTPException(
             status_code=409,
-            detail="The requested time is already booked"
+            detail="The requested time is already booked",
         )
 
     # 10. Update the appointment
@@ -833,16 +954,19 @@ def reschedule_appointment_record(
         }
     )
 
-    # 11. Release the new slot if the update failed
+    # 11. Release newly acquired locks if the update failed
     if result.modified_count != 1:
-        slots_collection.delete_one({"_id": new_key})
+        slots_collection.delete_many({"_id": {"$in": acquired_new_keys}})
         raise HTTPException(
             status_code=409,
             detail="Appointment changed; refresh and try again"
         )
 
-    # 12. Release the old slot
-    slots_collection.delete_one({"_id": old_key})
+    # 12. Release old locks
+    old_keys_to_release = [old_key, old_patient_key]
+    if old_pdd_key != new_pdd_key:
+        old_keys_to_release.append(old_pdd_key)
+    slots_collection.delete_many({"_id": {"$in": old_keys_to_release}})
 
     # 13. Return the rescheduled appointment
     return {
@@ -909,26 +1033,62 @@ def admin_update_appointment(
     else:
         new_start = old_start
 
+    owner_id = str(doc.get("user_id") or "")
     old_key = make_slot_id(old_doctor_id, old_start)
     new_key = make_slot_id(new_doctor_id, new_start)
+    old_patient_key = make_patient_slot_id(owner_id, old_start) if owner_id else None
+    new_patient_key = make_patient_slot_id(owner_id, new_start) if owner_id else None
+    old_pdd_key = make_patient_doctor_day_id(owner_id, old_doctor_id, old_start) if owner_id else None
+    new_pdd_key = make_patient_doctor_day_id(owner_id, new_doctor_id, new_start) if owner_id else None
 
     slot_changed = old_key != new_key
+    patient_slot_changed = old_patient_key != new_patient_key
+    pdd_changed = old_pdd_key != new_pdd_key
     was_active = doc.get("status") != "cancelled"
     will_be_active = new_status != "cancelled"
 
-    if will_be_active and (slot_changed or not was_active):
+    acquired_keys: list[str] = []
+    if will_be_active:
         try:
-            slots_collection.insert_one(
-                {
-                    "_id": new_key,
-                    "doctor_id": new_doctor_id,
-                    "appointment_start": iso(new_start),
-                }
-            )
+            if new_patient_key and (patient_slot_changed or not was_active):
+                slots_collection.insert_one(
+                    {
+                        "_id": new_patient_key,
+                        "kind": "patient_slot",
+                        "user_id": owner_id,
+                        "doctor_id": new_doctor_id,
+                        "appointment_start": iso(new_start),
+                    }
+                )
+                acquired_keys.append(new_patient_key)
+            if new_pdd_key and (pdd_changed or not was_active):
+                slots_collection.insert_one(
+                    {
+                        "_id": new_pdd_key,
+                        "kind": "patient_doctor_day",
+                        "user_id": owner_id,
+                        "doctor_id": new_doctor_id,
+                        "appointment_start": iso(new_start),
+                    }
+                )
+                acquired_keys.append(new_pdd_key)
+            if slot_changed or not was_active:
+                slots_collection.insert_one(
+                    {
+                        "_id": new_key,
+                        "kind": "doctor_slot",
+                        "user_id": owner_id,
+                        "doctor_id": new_doctor_id,
+                        "appointment_start": iso(new_start),
+                    }
+                )
+                acquired_keys.append(new_key)
         except DuplicateKeyError:
+            if acquired_keys:
+                slots_collection.delete_many({"_id": {"$in": acquired_keys}})
             raise HTTPException(
                 status_code=409,
-                detail="This doctor is already booked at that time",
+                detail="This slot conflicts with an existing appointment for the doctor or patient",
             )
 
     updates: dict = {
@@ -961,12 +1121,20 @@ def admin_update_appointment(
         {"$set": updates},
     )
     if result.matched_count == 0:
-        if will_be_active and (slot_changed or not was_active):
-            slots_collection.delete_one({"_id": new_key})
+        if acquired_keys:
+            slots_collection.delete_many({"_id": {"$in": acquired_keys}})
         raise HTTPException(status_code=404, detail="Appointment not found")
 
-    if was_active and (not will_be_active or slot_changed):
-        slots_collection.delete_one({"_id": old_key})
+    if was_active:
+        old_to_release: list[str] = []
+        if not will_be_active or slot_changed:
+            old_to_release.append(old_key)
+        if old_patient_key and (not will_be_active or patient_slot_changed):
+            old_to_release.append(old_patient_key)
+        if old_pdd_key and (not will_be_active or pdd_changed):
+            old_to_release.append(old_pdd_key)
+        if old_to_release:
+            slots_collection.delete_many({"_id": {"$in": old_to_release}})
 
     updated_doc = find_appointment_or_404(appointments, appointment_id)
     return public_appointment(updated_doc, _doctor_lookup_map())

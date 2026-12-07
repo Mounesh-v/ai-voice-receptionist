@@ -1308,15 +1308,18 @@ async def handle_booking_suggestion_turn(
                 await clear_pending_action(conversation_id)
                 return {"response": resp, "events": [{"type": "booking_suggestions_clear"}]}
             except HTTPException as exc:
-                if exc.status_code == 409:
-                    # Slot taken between selection and confirm -> offer fresh time options
+                detail_str = str(exc.detail or "")
+                if exc.status_code == 409 and "with this doctor on" not in detail_str.lower():
+                    # Slot taken between selection and confirm (or overlapping time) -> offer fresh time options
                     prompt_text, state, ev = await _build_time_step(state, language, taken_notice=True)
+                    if "you already have" in detail_str.lower():
+                        prompt_text = f"{detail_str}. {prompt_text}"
                     await save_booking_state(conversation_id, state)
                     return {"response": prompt_text, "events": [ev] if ev else []}
                 await clear_booking_state(conversation_id)
                 await clear_pending_action(conversation_id)
                 return {
-                    "response": exc.detail or _tpl("unresolved", language),
+                    "response": detail_str or _tpl("unresolved", language),
                     "events": [{"type": "booking_suggestions_clear"}],
                 }
 

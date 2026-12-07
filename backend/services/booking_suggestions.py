@@ -515,7 +515,12 @@ async def _build_doctor_step(
     ]
     sel_opt = next((o for o in options if o["value"] == selected_doc["id"]), options[0])
     sugg_id = uuid.uuid4().hex[:10]
-    prompt_text = _tpl("doctor_prompt", language, doctor=sel_opt["label"])
+    sel_label = (
+        f"{sel_opt['label']} ({sel_opt['sublabel']})"
+        if sel_opt.get("sublabel")
+        else sel_opt["label"]
+    )
+    prompt_text = _tpl("doctor_prompt", language, doctor=sel_label)
 
     state.update({
         "stage": "doctor",
@@ -537,12 +542,20 @@ async def _build_doctor_step(
     return (prompt_text, state, event)
 
 
+def _doctor_with_dept(state: dict[str, Any]) -> str:
+    name = str(state.get("doctor_name") or "the doctor").strip()
+    dept = str(state.get("department") or "").strip()
+    if dept and dept.lower() not in name.lower():
+        return f"{name} ({dept})"
+    return name
+
+
 async def _build_date_step(
     state: dict[str, Any],
     language: str,
 ) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
     doc_id = state.get("doctor_id") or ""
-    doc_name = state.get("doctor_name") or "the doctor"
+    doc_name = _doctor_with_dept(state)
     today = datetime.now(INDIA_TZ).date()
     candidate_dates = [today + timedelta(days=i) for i in range(5)]
 

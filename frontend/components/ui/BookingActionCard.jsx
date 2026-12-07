@@ -168,6 +168,9 @@ export function BookingActionCard({
             <span className="inline-flex items-center gap-1 rounded-md bg-[#F2F5F3] px-2 py-1 font-medium text-[#162420]">
               <Stethoscope className="h-3 w-3 text-[#2A7B67]" aria-hidden="true" />
               {summary.doctor}
+              {summary.department ? (
+                <span className="text-[#2A7B67]">({summary.department})</span>
+              ) : null}
             </span>
           )}
           {summary.date && (

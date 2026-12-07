@@ -304,7 +304,7 @@ async def load_memory(state: TurnState) -> dict:
         transcript
         and semantic_memory.semantic_enabled()
         and not _is_simple_social_message(transcript)
-        and _fast_route(transcript) != "crud"
+        and _fast_route(transcript) not in ("crud", "appointment")
     ):
         async def _run_semantic():
             m = get_turn_metrics()
@@ -485,19 +485,31 @@ def _is_simple_social_message(text: str) -> bool:
     return _classify_social(text) is not None
 
 
-_FAST_CRUD_PATTERNS = (
+_PERSONAL_RECALL_RE = re.compile(
+    r"\b("
+    r"what(?:'s|\s+is)\s+my\s+name|do\s+you\s+(?:know|remember)\s+my|"
+    r"remember\s+(?:me|my|what\s+i)|what\s+did\s+i\s+(?:say|tell|mention)|"
+    r"what\s+did\s+we\s+(?:talk|discuss)|my\s+(?:allergies|allergy|preference|language)"
+    r")\b",
+    re.I,
+)
+
+_FAST_APPOINTMENT_PATTERNS = (
     re.compile(r"\b(book|schedule|make)\b.*\b(appointment|slot)\b", re.I),
     re.compile(r"\b(book|schedule)\b.*\b(with\s+)?(dr\.?|doctor)\b", re.I),
-    # Hinglish / reversed word order ("appointment book karna hai", "slot chahiye")
     re.compile(r"\b(appointment|slot|booking)\b.*\b(book|schedule|karna|karwana|chahiye|lena|fix)\b", re.I),
-    re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
-    re.compile(r"\b(appointment|booking)\b.*\b(cancel|reschedule|postpone|badalna|radd)\b", re.I),
-    # Informal specialty requests ("need a skin doctor", "want a heart doctor")
     re.compile(
         r"\b(need|want|see|find|looking\s+for)\s+(?:a|an)\s+"
         r"(skin|heart|bone|child|kids|brain|eye|general|family|cardiolog\w*|dermatolog\w*|neurolog\w*|orthop\w*|pediatr\w*)\s*(?:doctor|specialist)?\b",
         re.I,
     ),
+    re.compile(r"(अपॉइंटमेंट.*(बुक|चाहिए|लेना|करना|कराना)|बुक.*अपॉइंटमेंट)"),
+    re.compile(r"(ಅಪಾಯಿಂಟ್.*(ಬುಕ್|ಬೇಕು|ಬೇಕಾಗಿದೆ|ಮಾಡಿ)|ಬುಕ್.*ಅಪಾಯಿಂಟ್)"),
+)
+
+_FAST_CRUD_PATTERNS = (
+    re.compile(r"\b(cancel|reschedule|postpone|move)\b.*\b(appointment|booking)\b", re.I),
+    re.compile(r"\b(appointment|booking)\b.*\b(cancel|reschedule|postpone|badalna|radd)\b", re.I),
     re.compile(
         r"\b(availab\w*|slots?|timings?|schedule)\b.*\b"
         r"(doct\w*|dr\.?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
@@ -508,16 +520,16 @@ _FAST_CRUD_PATTERNS = (
         r".*\b(availab\w*|slots?|timings?|schedule)\b",
         re.I,
     ),
-    re.compile(r"\b(my appointments?|check my appointment|appointment status)\b", re.I),
+    re.compile(r"\b(my appointments?|check my appointment|appointment status|my profile)\b", re.I),
     re.compile(r"\b(what|which|show|list|view|check|do i have)\b.*\b(appointments?|bookings?)\b", re.I),
     re.compile(
         r"\b(which|what|who|tell|give|list|show|find|check|any)\b.*\b"
         r"(doct\w*|dr\.?|specialists?|cardiologists?|dermatologists?|neurologists?|orthopedics?|pediatricians?|physicians?)\b",
         re.I,
     ),
-    # Hindi & Kannada appointment / doctor availability keywords
-    re.compile(r"(अपॉइंटमेंट|बुक|रद्द|कैंसल|रीशेड्यूल|डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
-    re.compile(r"(ಅಪಾಯಿಂಟ್|ಬುಕ್|ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ|ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
+    # Hindi & Kannada cancel / reschedule / availability keywords
+    re.compile(r"(रद्द|कैंसल|रीशेड्यूल|डॉक्टर.*उपलब्ध|उपलब्ध.*डॉक्टर|स्लॉट)"),
+    re.compile(r"(ರದ್ದು|ಕ್ಯಾನ್ಸಲ್|ಬದಲಾಯಿಸಿ|ಡಾಕ್ಟರ್.*ಲಭ್ಯ|ವೈದ್ಯರು.*ಲಭ್ಯ|ಸ್ಲಾಟ್)"),
 )
 
 _FAST_RAG_PATTERNS = (
@@ -532,12 +544,15 @@ _FAST_RAG_PATTERNS = (
 
 
 def _fast_route(text: str) -> str | None:
-    """Deterministic fast-path router for unambiguous queries (avoids extra LLM hop)."""
-    if _is_simple_social_message(text):
+    """Deterministic fast-path router across conversational, appointment, crud, and rag."""
+    if _is_simple_social_message(text) or _PERSONAL_RECALL_RE.search(text or ""):
         return "conversational"
     for pat in _FAST_CRUD_PATTERNS:
         if pat.search(text):
             return "crud"
+    for pat in _FAST_APPOINTMENT_PATTERNS:
+        if pat.search(text):
+            return "appointment"
     for pat in _FAST_RAG_PATTERNS:
         if pat.search(text):
             return "rag"
@@ -578,7 +593,7 @@ async def decide_route(state: TurnState) -> dict:
 
     if state.get("selection"):
         add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
-        return {"route": "crud", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
+        return {"route": "appointment", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
 
     existing_appointment = appointment_result
     appointment_active = (
@@ -598,7 +613,7 @@ async def decide_route(state: TurnState) -> dict:
                 "ui_events": [ev] if ev else [],
             }
         add_metric("intent_classification_ms", (time.perf_counter() - t_intent0) * 1000.0)
-        return {"route": "crud", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
+        return {"route": "appointment", "clarification_question": "", "resume_booking_line": "", "ui_events": []}
 
     # Existing appointment/CRUD workflows take priority.
     if pending_result or appointment_active:
@@ -714,26 +729,39 @@ async def conversational_node(state: TurnState) -> dict:
 
 
 async def appointment_node(state: TurnState) -> dict:
-    """Run the existing appointment agent + canned reply ladder."""
+    """Step-by-step booking & confirmation flow with deterministic UI suggestions."""
     transcript = state.get("transcript") or ""
+    conversation_id = str(state.get("conversation_id") or "")
+    language = state.get("language") or DEFAULT_LANGUAGE
 
-    appointment_state, extracted = await process_appointment_message(
+    sugg_res = await handle_booking_suggestion_turn(
         transcript=transcript,
-        conversation_id=str(state.get("conversation_id") or ""),
+        conversation_id=conversation_id,
         user_id=state.get("user_id"),
-        customer_name=state.get("user_name") or "",
-        customer_email=state.get("user_email") or "",
+        user_name=state.get("user_name") or "",
+        user_email=state.get("user_email") or "",
+        user_role=state.get("user_role") or "patient",
+        language=language,
+        selection=state.get("selection"),
     )
+    if sugg_res is not None and not sugg_res.get("mid_booking_rag"):
+        answer = str(sugg_res.get("response") or "")
+        ui_events = list(sugg_res.get("events") or [])
+        return {
+            "response": answer,
+            "reply_language": language,
+            "ui_events": ui_events,
+            "rag_context": "",
+            "memory_context": "",
+            "history": [],
+            "semantic_snippets": [],
+            "messages": _append_exchange(
+                state.get("messages"), transcript, answer
+            ),
+        }
 
-    answer = _format_appointment_reply(appointment_state, extracted)
-
-    return {
-        "response": answer,
-        "reply_language": DEFAULT_LANGUAGE,
-        "messages": _append_exchange(
-            state.get("messages"), transcript, answer
-        ),
-    }
+    # Graceful fallback to MongoDB CRUD tools if suggestion flow did not match
+    return await crud_node(state)
 
 
 async def crud_node(state: TurnState) -> dict:
@@ -1148,7 +1176,7 @@ async def run_turn_stream(
             and metrics.shared_embed_task is None
             and not detect_emergency_or_handoff(clean_t)[0]
             and not _is_simple_social_message(clean_t)
-            and _fast_route(clean_t) != "crud"
+            and _fast_route(clean_t) not in ("crud", "appointment")
         ):
             from services.embeddings import embed_query_cached
             metrics.shared_embed_task = asyncio.create_task(
@@ -1274,7 +1302,7 @@ async def run_turn(
             and metrics.shared_embed_task is None
             and not detect_emergency_or_handoff(clean_t)[0]
             and not _is_simple_social_message(clean_t)
-            and _fast_route(clean_t) != "crud"
+            and _fast_route(clean_t) not in ("crud", "appointment")
         ):
             from services.embeddings import embed_query_cached
             metrics.shared_embed_task = asyncio.create_task(

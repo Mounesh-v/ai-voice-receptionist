@@ -40,8 +40,8 @@ GROQ_SHORT_RETRY_AFTER_MAX_S = float(os.getenv("GROQ_SHORT_RETRY_AFTER_MAX_S", "
 # ADMISSION CONTROL & PER-SESSION GUARDS
 # =========================================================================
 MAX_ACTIVE_CALLS = int(os.getenv("MAX_ACTIVE_CALLS", "3"))
-SESSION_MIN_TURN_INTERVAL_S = float(os.getenv("SESSION_MIN_TURN_INTERVAL_S", "2.5"))
-SESSION_MAX_TURNS_PER_MIN = int(os.getenv("SESSION_MAX_TURNS_PER_MIN", "12"))
+SESSION_MIN_TURN_INTERVAL_S = float(os.getenv("SESSION_MIN_TURN_INTERVAL_S", "0.5"))
+SESSION_MAX_TURNS_PER_MIN = int(os.getenv("SESSION_MAX_TURNS_PER_MIN", "24"))
 SESSION_MAX_DURATION_S = float(os.getenv("SESSION_MAX_DURATION_S", "300.0"))  # 5 minutes
 
 # =========================================================================

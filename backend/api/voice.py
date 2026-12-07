@@ -725,7 +725,29 @@ async def voice(websocket: WebSocket):
                         await turn_queue.get()
                     )
 
+                    # Coalesce rapid split-sentence STT fragments (e.g. caller paused mid-sentence)
+                    if canned_reply is None and selection is None and transcript:
+                        while True:
+                            try:
+                                next_item = await asyncio.wait_for(turn_queue.get(), timeout=0.35)
+                            except asyncio.TimeoutError:
+                                break
+                            n_text, n_lang, n_stt, n_canned, n_sel = next_item
+                            if n_canned is not None or n_sel is not None:
+                                await turn_queue.put(next_item)
+                                break
+                            if n_text:
+                                transcript = f"{transcript.rstrip()} {n_text.lstrip()}".strip()
+                            if n_lang:
+                                language = n_lang
+                            if n_stt is not None:
+                                stt_ms = n_stt
+
                     guard_status = session_guard.check_and_record()
+                    if guard_status == "too_fast" and canned_reply is None:
+                        # Brief cooldown wait instead of dropping natural speech fragments
+                        await asyncio.sleep(0.55)
+                        guard_status = session_guard.check_and_record()
                     if guard_status == "duration_exceeded":
                         bye_text = get_manifest_text("goodbye", language)
                         await send_json({

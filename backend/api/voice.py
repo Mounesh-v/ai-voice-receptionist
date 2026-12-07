@@ -392,17 +392,17 @@ async def voice(websocket: WebSocket):
                         # while the AI is still talking is an interrupt.
                         await interrupt_ai()
 
+                        norm = normalize_transcript(transcript)
+                        if norm["changed"]:
+                            print(f"[STT-NORM] {norm['original']!r} -> {norm['text']!r}")
+                            transcript = norm["text"]
+
                         await send_json({
                             "type": "transcript",
                             "transcript": transcript,
                             "is_final": True,
                             "language": language,
                         })
-
-                        norm = normalize_transcript(transcript)
-                        if norm["changed"]:
-                            print(f"[STT-NORM] {norm['original']!r} -> {norm['text']!r}")
-                            transcript = norm["text"]
 
                         quality = assess_transcript_quality(
                             transcript,
@@ -413,7 +413,12 @@ async def voice(websocket: WebSocket):
                         canned_reply = None
                         if norm["ambiguous_doctors"]:
                             d1, d2 = norm["ambiguous_doctors"][:2]
-                            canned_reply = f"Did you mean {d1} or {d2}?"
+                            if language == "hi-IN":
+                                canned_reply = f"क्या आपका मतलब {d1} या {d2} से था?"
+                            elif language == "kn-IN":
+                                canned_reply = f"ನೀವು {d1} ಅಥವಾ {d2} ಅವರ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?"
+                            else:
+                                canned_reply = f"Did you mean {d1} or {d2}?"
                         elif not quality["ok"]:
                             print(f"[FAILSAFE] Low-quality STT ({quality['signals']}): {transcript!r}")
                             increment_failure_count(conversation_id)

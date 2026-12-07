@@ -35,7 +35,11 @@ import struct
 from sarvamai import AsyncSarvamAI
 
 from config import SARVAM_API_KEY, SARVAM_STT_MODEL
-from services.stt_normalization import get_hospital_keyterms
+from services.stt_normalization import (
+    get_cached_doctors,
+    get_hospital_keyterms,
+    refresh_hospital_keyterms,
+)
 
 
 STT_SAMPLE_RATE = 16000
@@ -85,14 +89,17 @@ class SarvamSTT:
         async with self._connect_lock:
             if self._ws is not None:
                 return
+            if not get_cached_doctors():
+                refresh_hospital_keyterms()
             keyterms = get_hospital_keyterms()
             connect_kwargs = dict(
                 language_code=self.language_code,
                 model=SARVAM_STT_MODEL,
                 mode=self.mode,
                 sample_rate=str(STT_SAMPLE_RATE),
-                high_vad_sensitivity=True,   # snappier end-of-speech for conversation
-                vad_signals=True,            # START_SPEECH / END_SPEECH events -> barge-in
+                high_vad_sensitivity="true",   # snappier end-of-speech for conversation
+                vad_signals="true",            # START_SPEECH / END_SPEECH events -> barge-in
+                flush_signal="true",           # enable client VAD speech_end -> stt.flush()
             )
             if keyterms and "v4" in (SARVAM_STT_MODEL or ""):
                 connect_kwargs["keyterms"] = json.dumps(keyterms)

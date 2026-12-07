@@ -178,6 +178,7 @@ class SarvamSTT:
         elif kind == "data":
             text = (getattr(data, "transcript", "") or "").strip()
             detected = getattr(data, "language_code", None)
+            lang_prob = getattr(data, "language_probability", None)
 
             if text:
                 if detected:
@@ -187,6 +188,7 @@ class SarvamSTT:
                     "type": "transcript",
                     "text": text,
                     "language": detected or self.last_language,
+                    "language_probability": lang_prob,
                 }
             else:
                 yield {"type": "empty_transcript", "language": detected or self.last_language}

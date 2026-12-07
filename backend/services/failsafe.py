@@ -51,6 +51,15 @@ _CORRECTION_RE = re.compile(
 
 _REPEATED_HELLO_RE = re.compile(r"^(?:hello|hi|hey|हेलो|ಹಲೋ)(?:\s+(?:hello|hi|hey|हेलो|ಹಲೋ))+$", re.I)
 _GARBLED_RE = re.compile(r"(.)\1{5,}")  # 6+ identical consecutive chars
+_NOISE_FILLERS = frozenset({
+    "uh", "uhh", "um", "umm", "hm", "hmm", "hmmm", "mm", "mmm",
+    "ah", "ahh", "eh", "oh", "er", "erm", "huh", "shh", "tsk",
+})
+_VALID_SHORT_REPLIES = frozenset({
+    "hi", "hey", "ok", "no", "yes", "ya", "ji", "ha", "han",
+    "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "pm", "am", "other", "back", "next", "cancel", "book", "help",
+})
 
 # Per-conversation consecutive failed-understanding counter.
 _CONSECUTIVE_FAILURES: dict[str, int] = {}
@@ -164,6 +173,7 @@ def assess_transcript_quality(
     selected_language: str,
     detected_language: str | None = None,
     audio_duration_ms: float | None = None,
+    language_probability: float | None = None,
 ) -> dict:
     """Heuristic STT quality check (Sarvam saaras:v4 has no word confidence score)."""
     text = (transcript or "").strip()
@@ -171,6 +181,23 @@ def assess_transcript_quality(
 
     if not text:
         return {"ok": False, "reason": "empty_transcript", "signals": ["heuristic:empty"]}
+
+    # Strip punctuation/symbols to inspect meaningful characters.
+    stripped = re.sub(r"[^\w\s]", "", text, flags=re.UNICODE).strip()
+    if not stripped:
+        signals.append("heuristic:punctuation_only")
+
+    lower_words = stripped.lower().split() if stripped else []
+    # Single-letter noise or pure hesitation fillers (e.g. "uh", "hmm", "a")
+    if stripped:
+        if len(lower_words) == 1 and lower_words[0] in _NOISE_FILLERS:
+            signals.append("heuristic:noise_filler")
+        elif (
+            len(lower_words) == 1
+            and len(lower_words[0]) == 1
+            and lower_words[0] not in _VALID_SHORT_REPLIES
+        ):
+            signals.append("heuristic:single_char_noise")
 
     if _GARBLED_RE.search(text):
         signals.append("heuristic:garbled_repetition")
@@ -181,9 +208,18 @@ def assess_transcript_quality(
     if (
         audio_duration_ms is not None
         and audio_duration_ms >= STT_LONG_AUDIO_MS
-        and len(text) < STT_MIN_CHARS_FOR_LONG_AUDIO
+        and len(stripped) < STT_MIN_CHARS_FOR_LONG_AUDIO
     ):
         signals.append("heuristic:short_for_audio_span")
+
+    if (
+        language_probability is not None
+        and language_probability < 0.35
+        and len(lower_words) <= 3
+        and stripped.lower() not in _VALID_SHORT_REPLIES
+        and classify_confirmation(stripped) == "unclear"
+    ):
+        signals.append(f"heuristic:low_lang_prob({language_probability:.2f})")
 
     if (
         detected_language
@@ -191,14 +227,22 @@ def assess_transcript_quality(
         and detected_language != "unknown"
         and selected_language != "unknown"
         and detected_language != selected_language
-        and len(text.split()) <= 2
+        and len(lower_words) <= 2
+        and stripped.lower() not in _VALID_SHORT_REPLIES
+        and classify_confirmation(stripped) == "unclear"
     ):
         signals.append(f"heuristic:lang_mismatch({detected_language}!={selected_language})")
 
-    ok = not any(
-        s in signals
-        for s in ("heuristic:garbled_repetition", "heuristic:short_for_audio_span")
+    blocking_prefixes = (
+        "heuristic:punctuation_only",
+        "heuristic:noise_filler",
+        "heuristic:single_char_noise",
+        "heuristic:garbled_repetition",
+        "heuristic:short_for_audio_span",
+        "heuristic:low_lang_prob(",
+        "heuristic:lang_mismatch(",
     )
+    ok = not any(s.startswith(blocking_prefixes) for s in signals)
     return {"ok": ok, "reason": signals[0] if not ok else None, "signals": signals}
 
 

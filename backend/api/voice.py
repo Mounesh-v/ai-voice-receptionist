@@ -443,6 +443,7 @@ async def voice(websocket: WebSocket):
                             selected_language=language,
                             detected_language=event.get("language"),
                             audio_duration_ms=stt_ms,
+                            language_probability=event.get("language_probability"),
                         )
                         canned_reply = None
                         if norm["ambiguous_doctors"]:

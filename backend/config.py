@@ -36,14 +36,19 @@ SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "lax")
 GEMINI_API_KEY= os.getenv("GEMINI_API_KEY","")
 
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").strip()
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip()
+QDRANT_LOCAL_PATH = os.getenv(
+    "QDRANT_LOCAL_PATH",
+    str(Path(__file__).resolve().parent / "data" / "qdrant_local"),
+).strip()
 QDRANT_COLLECTION_NAME = os.getenv(
     "QDRANT_COLLECTION_NAME",
     os.getenv("QDRANT_COLLECTION", "business_documents"),
 ).strip()
 
-QDRANT_ENABLED = bool(QDRANT_URL)
+QDRANT_USE_LOCAL = (not QDRANT_URL) or QDRANT_URL.lower() in ("local", "embedded")
+QDRANT_ENABLED = (not QDRANT_USE_LOCAL) or bool(QDRANT_LOCAL_PATH)
 QDRANT_PREFER_GRPC = os.getenv("QDRANT_PREFER_GRPC", "True").lower() in ("true", "1", "yes", "on")
 
 
@@ -119,9 +124,9 @@ QDRANT_MEMORY_COLLECTION_NAME = os.getenv(
 # ---------------------------------------------------------------
 # Hard timeouts for optional external calls (milliseconds)
 # ---------------------------------------------------------------
-MEMORY_SEARCH_TIMEOUT_MS = int(os.getenv("MEMORY_SEARCH_TIMEOUT_MS", "350"))
+MEMORY_SEARCH_TIMEOUT_MS = int(os.getenv("MEMORY_SEARCH_TIMEOUT_MS", "500"))
 MEMORY_MONGO_TIMEOUT_MS = int(os.getenv("MEMORY_MONGO_TIMEOUT_MS", "600"))
-RAG_EMBEDDING_TIMEOUT_MS = int(os.getenv("RAG_EMBEDDING_TIMEOUT_MS", "800"))
+RAG_EMBEDDING_TIMEOUT_MS = int(os.getenv("RAG_EMBEDDING_TIMEOUT_MS", "3000"))
 QDRANT_SEARCH_TIMEOUT_MS = int(os.getenv("QDRANT_SEARCH_TIMEOUT_MS", "600"))
 QDRANT_CLIENT_TIMEOUT_SECONDS = float(os.getenv("QDRANT_CLIENT_TIMEOUT_SECONDS", "2.0"))
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))

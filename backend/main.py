@@ -75,6 +75,15 @@ async def lifespan(app: FastAPI):
         except Exception as error:
             print("Memory collection warmup failed:", repr(error))
         try:
+            from services.semantic_doctor_search import (
+                sync_doctors_to_qdrant,
+                sync_hospital_info_to_qdrant,
+            )
+            sync_doctors_to_qdrant(force=False)
+            sync_hospital_info_to_qdrant(RAG_DEFAULT_BUSINESS_ID, force=False)
+        except Exception as error:
+            print("Semantic doctor/hospital Qdrant sync skipped:", repr(error))
+        try:
             pre_warm_faq_embeddings()
             vec = generate_embeddings(["warmup"])[0]
             if RAG_DEFAULT_BUSINESS_ID:

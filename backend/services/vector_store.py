@@ -5,6 +5,9 @@ container via Docker on ports 6333 HTTP / 6334 gRPC) in production so vector
 search stays <10ms instead of paying cross-region cloud RTT (~600-1800ms).
 """
 
+import asyncio
+import atexit
+from pathlib import Path
 from uuid import uuid4
 
 from qdrant_client import AsyncQdrantClient, QdrantClient, models
@@ -13,6 +16,8 @@ from config import (
     QDRANT_ENABLED,
     QDRANT_URL,
     QDRANT_API_KEY,
+    QDRANT_LOCAL_PATH,
+    QDRANT_USE_LOCAL,
     QDRANT_COLLECTION_NAME,
     QDRANT_CLIENT_TIMEOUT_SECONDS,
     QDRANT_PREFER_GRPC,
@@ -27,21 +32,35 @@ _write_client = None
 _collection_ready = False
 
 if QDRANT_ENABLED:
-    _qdrant_kwargs = {
-        "url": QDRANT_URL,
-        "timeout": QDRANT_CLIENT_TIMEOUT_SECONDS,
-        "prefer_grpc": QDRANT_PREFER_GRPC,
-    }
-    if QDRANT_API_KEY:
-        _qdrant_kwargs["api_key"] = QDRANT_API_KEY
-    client = QdrantClient(**_qdrant_kwargs)
-    async_client = AsyncQdrantClient(**_qdrant_kwargs)
+    if QDRANT_USE_LOCAL:
+        Path(QDRANT_LOCAL_PATH).mkdir(parents=True, exist_ok=True)
+        try:
+            client = QdrantClient(path=QDRANT_LOCAL_PATH)
+            atexit.register(client.close)
+            print(f"Qdrant embedded local vector store enabled at: {QDRANT_LOCAL_PATH}")
+        except Exception as _lock_err:
+            # Another local process (e.g. uvicorn reloader or concurrent test) holds the folder lock;
+            # fall back cleanly to in-memory Qdrant so vector search never crashes.
+            client = QdrantClient(":memory:")
+            print(f"Qdrant local folder busy ({_lock_err}); using in-memory Qdrant vector store.")
+        _write_client = client
+        async_client = None
+    else:
+        _qdrant_kwargs = {
+            "url": QDRANT_URL,
+            "timeout": QDRANT_CLIENT_TIMEOUT_SECONDS,
+            "prefer_grpc": QDRANT_PREFER_GRPC,
+        }
+        if QDRANT_API_KEY:
+            _qdrant_kwargs["api_key"] = QDRANT_API_KEY
+        client = QdrantClient(**_qdrant_kwargs)
+        async_client = AsyncQdrantClient(**_qdrant_kwargs)
 
-    _write_kwargs = {
-        **_qdrant_kwargs,
-        "timeout": max(float(QDRANT_CLIENT_TIMEOUT_SECONDS), 30.0),
-    }
-    _write_client = QdrantClient(**_write_kwargs)
+        _write_kwargs = {
+            **_qdrant_kwargs,
+            "timeout": max(float(QDRANT_CLIENT_TIMEOUT_SECONDS), 30.0),
+        }
+        _write_client = QdrantClient(**_write_kwargs)
 
 
 def _require_qdrant() -> QdrantClient:
@@ -58,7 +77,7 @@ def _get_write_client() -> QdrantClient | None:
 
 def initialize_payload_indexes() -> None:
     wclient = _get_write_client()
-    if wclient is None:
+    if wclient is None or QDRANT_USE_LOCAL:
         return
 
     wclient.create_payload_index(
@@ -239,7 +258,9 @@ async def async_search_chunks(
     limit: int = 5,
 ) -> list[dict]:
     if async_client is None:
-        return []
+        if client is None:
+            return []
+        return await asyncio.to_thread(search_chunks, query_embedding, business_id, limit)
 
     if len(query_embedding) != EMBEDDING_DIMENSIONS:
         raise ValueError(

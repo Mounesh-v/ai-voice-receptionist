@@ -19,6 +19,7 @@ dist/
 # OS / IDE
 .DS_Store
 Thumbs.db
+backend/data/qdrant_local/
 .vscode/
 .idea/
 

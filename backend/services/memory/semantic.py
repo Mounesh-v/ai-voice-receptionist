@@ -14,6 +14,7 @@ so semantic retrieval can never break a live voice turn.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
@@ -85,12 +86,15 @@ def _ensure_collection() -> bool:
             )
             print(f"Created Qdrant collection '{name}'.")
 
-        qdrant_client.create_payload_index(
-            collection_name=name,
-            field_name="user_id",
-            field_schema=models.PayloadSchemaType.KEYWORD,
-            wait=True,
-        )
+        try:
+            qdrant_client.create_payload_index(
+                collection_name=name,
+                field_name="user_id",
+                field_schema=models.PayloadSchemaType.KEYWORD,
+                wait=True,
+            )
+        except Exception:
+            pass
 
         _collection_ready = True
         return True
@@ -223,11 +227,19 @@ async def async_search_relevant(
     limit: int | None = None,
     query_vector: list[float] | None = None,
 ) -> list[str]:
-    """Async version using long-lived AsyncQdrantClient (prefer_grpc=True)."""
-    if not semantic_enabled() or async_qdrant_client is None or not query.strip() or not query_vector:
+    """Async version using AsyncQdrantClient (remote) or thread-offloaded local Qdrant."""
+    if not semantic_enabled() or not query.strip() or not query_vector:
         return []
     if _is_degraded():
         return []
+    if async_qdrant_client is None:
+        return await asyncio.to_thread(
+            search_relevant,
+            user_id,
+            query,
+            limit,
+            query_vector,
+        )
     try:
         if not _collection_ready and not _ensure_collection():
             return []

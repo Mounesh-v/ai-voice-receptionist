@@ -515,7 +515,10 @@ _FAST_APPOINTMENT_PATTERNS = (
 
 _STANDALONE_SPECIALTY_RE = re.compile(
     r"\b(cardiology|cardiologist|dermatology|dermatologist|orthopedics|orthopaedic|orthopedic|"
-    r"pediatrics|pediatrician|neurology|neurologist|general\s+physician|general\s+medicine)\b",
+    r"pediatrics|pediatrician|neurology|neurologist|general\s+physician|general\s+medicine|"
+    r"bone\s+doctor|skin\s+doctor|heart\s+doctor|brain\s+doctor|child\s+doctor|"
+    r"bone|fracture|broken\s+(?:arm|leg|bone|wrist|ankle)|knee\s+pain|joint\s+pain|spine\s+pain|back\s+pain|"
+    r"migraine|skin\s+rash|acne|eczema|hair\s+fall)\b",
     re.I,
 )
 

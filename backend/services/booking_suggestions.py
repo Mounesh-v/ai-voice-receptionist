@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 DOCTOR_CACHE_TTL_S = float(os.getenv("DOCTOR_CACHE_TTL_S", "60.0"))
 BOOKING_SUGGESTION_TTL_S = int(os.getenv("BOOKING_SUGGESTION_TTL_S", "600"))
-SUGGESTION_BUILD_TIMEOUT_S = float(os.getenv("SUGGESTION_BUILD_TIMEOUT_S", "1.5"))
+SUGGESTION_BUILD_TIMEOUT_S = float(os.getenv("SUGGESTION_BUILD_TIMEOUT_S", "4.0"))
 
 _DOCTOR_CACHE: dict[str, Any] = {"expires_at": 0.0, "doctors": []}
 
@@ -457,7 +457,7 @@ async def _build_doctor_step(
             best_score = sc
             selected_doc = d
 
-    # 2. Single specialty/reason match
+    # 2. Single specialty/reason match (fast keyword path)
     if selected_doc is None:
         matched_specs = [
             spec for spec, kws in _SPEC_KEYWORDS.items() if any(kw in lower for kw in kws)
@@ -469,6 +469,19 @@ async def _build_doctor_step(
             ]
             if len(spec_docs) == 1:
                 selected_doc = spec_docs[0]
+
+    # 2b. Semantic Gemini-embedding-2 + Qdrant search (maps symptoms/body parts like "broken ankle", "spine", "bone")
+    if selected_doc is None and len(lower) >= 3:
+        try:
+            from services.semantic_doctor_search import semantic_match_doctor
+
+            sem_doc = await asyncio.to_thread(semantic_match_doctor, transcript)
+            if sem_doc:
+                matched_in_dir = next((d for d in doctors if d["id"] == sem_doc["id"]), None)
+                if matched_in_dir:
+                    selected_doc = matched_in_dir
+        except Exception:
+            pass
 
     # 3. Earliest availability across the top doctors (concurrent)
     if selected_doc is None:
@@ -824,6 +837,18 @@ def _match_doctor_input(text: str, offered: list[dict[str, Any]], directory: lis
         return (None, [scored[0][0]["name"], scored[1][0]["name"]])
     if scored and scored[0][1] >= 84.0:
         return (scored[0][0], [])
+
+    # 4. Semantic Gemini-embedding-2 + Qdrant vector match (body parts / symptoms -> specialist)
+    try:
+        from services.semantic_doctor_search import semantic_match_doctor
+
+        sem_doc = semantic_match_doctor(text)
+        if sem_doc:
+            matched_in_dir = next((d for d in directory if d["id"] == sem_doc["id"]), None)
+            if matched_in_dir:
+                return (matched_in_dir, [])
+    except Exception:
+        pass
     return (None, [])
 
 
@@ -852,6 +877,23 @@ async def handle_booking_suggestion_turn(
 
     state = await get_booking_state(conversation_id)
     cleaned = (transcript or "").strip()
+
+    # If a caller is mid-flow (e.g. stuck on an earlier card) and explicitly starts
+    # a NEW booking/reschedule/cancel request ("To book an appointment with bone doctor."),
+    # cleanly reset the old card and start the fresh request instead of failing match.
+    if state is not None and selection is None and cleaned:
+        low_new = cleaned.lower()
+        looks_like_fresh_start = bool(
+            re.search(
+                r"\b(book\s+(?:an?\s+)?appointment|book\s+with|schedule\s+(?:an?\s+)?appointment|"
+                r"reschedule\s+(?:my\s+)?appointment|cancel\s+(?:my\s+)?appointment)\b",
+                low_new,
+            )
+        )
+        if looks_like_fresh_start:
+            await clear_booking_state(conversation_id)
+            await clear_pending_action(conversation_id)
+            state = None
 
     # Start a new suggestion flow on explicit booking/reschedule/cancel or specialty mention
     if state is None:
@@ -1144,7 +1186,7 @@ async def handle_booking_suggestion_turn(
     if stage == "doctor":
         if chosen_opt is None:
             docs = await asyncio.to_thread(_fetch_doctors_sync)
-            matched_doc, amb = _match_doctor_input(cleaned, offered, docs)
+            matched_doc, amb = await asyncio.to_thread(_match_doctor_input, cleaned, offered, docs)
             if amb:
                 ev = rebuild_suggestions_event(state)
                 return {

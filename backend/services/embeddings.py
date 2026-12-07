@@ -49,8 +49,8 @@ def get_genai_client():
             raise RuntimeError("GEMINI_API_KEY is not configured in .env")
         client = genai.Client(
             api_key=GEMINI_API_KEY,
-            # Long-lived client with connection reuse and bounded timeout
-            http_options=types.HttpOptions(timeout=1500),
+            # Long-lived client with HTTP/2 keep-alive connection reuse
+            http_options=types.HttpOptions(timeout=10000),
         )
     return client
 
@@ -104,7 +104,7 @@ def generate_embeddings(
     if not texts:
         return []
 
-    if timeout_ms is not None:
+    if timeout_ms is not None and timeout_ms > 10000:
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured in .env")
         genai_client = genai.Client(
@@ -116,17 +116,29 @@ def generate_embeddings(
     vectors = []
 
     for text in texts:
-        result = genai_client.models.embed_content(
-            model=MODEL_NAME,
-            contents=types.Content(
-                parts=[
-                    types.Part.from_text(text=text)
-                ]
-            ),
-            config=types.EmbedContentConfig(
-                output_dimensionality=EMBEDDING_DIMENSIONS,
-            ),
-        )
+        last_err = None
+        result = None
+        for attempt in range(2):
+            try:
+                result = genai_client.models.embed_content(
+                    model=MODEL_NAME,
+                    contents=types.Content(
+                        parts=[
+                            types.Part.from_text(text=text)
+                        ]
+                    ),
+                    config=types.EmbedContentConfig(
+                        output_dimensionality=EMBEDDING_DIMENSIONS,
+                    ),
+                )
+                break
+            except Exception as err:
+                last_err = err
+                if attempt == 0 and "timeout" in repr(err).lower():
+                    continue
+                raise
+        if result is None and last_err is not None:
+            raise last_err
 
         if not result.embeddings or len(result.embeddings) != 1:
             raise RuntimeError(

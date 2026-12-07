@@ -416,7 +416,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
             audio: {
               echoCancellation: true,
               noiseSuppression: true,
-              autoGainControl: false,
+              autoGainControl: true,
               channelCount: 1,
             },
           });
@@ -448,7 +448,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
             }
           };
           const isCurrentlyLoud = () =>
-            Date.now() - lastLoudAt <= (VAD_CONFIG.rmsHoldoverMs ?? 450);
+            Date.now() - lastLoudAt <= (VAD_CONFIG.rmsHoldoverMs ?? 650);
           const emitSpeechStartWithPad = () => {
             if (utteranceStartedSent || socket.readyState !== WebSocket.OPEN) return;
             utteranceStartedSent = true;
@@ -478,7 +478,7 @@ export default function AiReceptionistView({ user, onBookViaUi, onBookingConfirm
               }
               const rms = samples.length > 0 ? Math.sqrt(sumSq / samples.length) : 0;
               const nowMs = Date.now();
-              if (rms >= (VAD_CONFIG.minRmsThreshold ?? 0.014)) {
+              if (rms >= (VAD_CONFIG.minRmsThreshold ?? 0.005)) {
                 lastLoudAt = nowMs;
               }
               const isLoudEnough = isCurrentlyLoud();
